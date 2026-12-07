@@ -246,7 +246,11 @@ const ScanView = {
     g.position.copy(gp);
     g.quaternion.copy(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(gp, aim, V3(0, 0, 1))));
     g.updateMatrixWorld(true);
-    Arms.reach(Arms.right, g.localToWorld(V3(0, -0.07, 0.04)), 0.045, -1.35);
+    // pistol grip: the wrist sits behind the top of the handle, the hand runs down the handle
+    // with the fingers wrapped around its front and the index finger on the trigger
+    const T = this.gripT || { wrist: [0.004, -0.14, 0.03], dir: [0, 0.95, 0.31], up: [0, 0, 1], roll: -2.3, bend: 0 };
+    const gq = g.getWorldQuaternion(new THREE.Quaternion());
+    Arms.place(Arms.right, g.localToWorld(V3(...T.wrist)), V3(...T.dir).applyQuaternion(gq), V3(...T.up).applyQuaternion(gq), T.roll, T.bend);
     // Left arm would otherwise drape across the barcode strip; keep it out of frame so
     // the scanner's red line always has a clear shot at the barcode.
     Arms.hide(Arms.left);
