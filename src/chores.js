@@ -865,8 +865,17 @@ const FluView = {
       this.showMl(true);
     } else if (this.stage === 'inject') {
       this.ring.visible = true;
-      const aligned = Math.hypot(c.u, c.v) < 0.012;
-      const inArm = this.depth > 0.004;
+      // While hovering, the needle tip floats 2 cm in front of the skin *along the line of sight*,
+      // so on screen it sits exactly where you point. "On the circle" means the tip's on-screen
+      // position is inside the ring as drawn (its outer edge, plus a little slack).
+      const skin = Focus.toWorld(c.u, c.v, 0);
+      const camPos = Focus.camera.getWorldPosition(new THREE.Vector3());
+      const hover = skin.clone().add(camPos.clone().sub(skin).normalize().multiplyScalar(0.02));
+      const ringC = this.ring.getWorldPosition(new THREE.Vector3());
+      const ringR = ringC.clone().add(Focus.plane.u.clone().multiplyScalar(0.0145 * 1.25));
+      const sTip = hover.clone().project(Focus.camera), sC = ringC.clone().project(Focus.camera), sR = ringR.clone().project(Focus.camera);
+      const aligned = Math.hypot(sTip.x - sC.x, (sTip.y - sC.y) * (innerHeight / innerWidth)) <= Math.abs(sR.x - sC.x);
+      const inArm = this.depth > 0 || (c.down && aligned);
       // holding the mouse pushes the needle in; once it's in, dragging up presses the plunger
       if (c.down && (aligned || this.depth > 0)) {
         this.depth = Math.min(0.011, this.depth + dt * 0.04);
@@ -880,8 +889,8 @@ const FluView = {
       } else if (!c.down && this.push === 0) this.depth = Math.max(0, this.depth - dt * 0.06);
       if (!c.down && this.push >= 1 && !this.out) this.withdraw();
       this.syr.setMl(FLU_DOSE * (1 - this.push));
-      const off = this.depth > 0 ? -this.depth : c.down && aligned ? 0 : 0.02;
-      const tip = (inArm ? Focus.toWorld(0, 0, 0) : Focus.toWorld(c.u, c.v, 0)).addScaledVector(this.bodyDir, off);
+      // once it goes in, the needle snaps to the middle of the circle
+      const tip = inArm ? Focus.toWorld(0, 0, 0).addScaledVector(this.bodyDir, -this.depth) : hover;
       const g = this.syr.group;
       if (!this.out) {
         g.position.copy(tip);
