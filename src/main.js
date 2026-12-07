@@ -1701,6 +1701,17 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys[e.code] = true;
   if (G.mode === 'start') return;
+  // Escape: the first press leaves the game (the browser releases the mouse and the menu opens);
+  // pressing it again while the menu is open closes the menu and goes back to playing.
+  if (e.code === 'Escape' && (G.mode === 'play' || G.mode === 'focus')) {
+    if (G.paused && !$('pause').classList.contains('hidden')) resumeFromPause();
+    else if (G.noLock && !G.paused) {
+      G.paused = true;
+      $('pause').classList.remove('hidden');
+      refreshMusic();
+    }
+    return;
+  }
   if (e.code === 'KeyM') {
     Sound.toggleMusic();
     refreshMusic();
@@ -1750,12 +1761,20 @@ $('startBtn').addEventListener('click', () => {
   refreshStats();
   refreshMusic();
 });
+function resumeFromPause() {
+  if (G.noLock) {
+    $('pause').classList.add('hidden');
+    G.paused = false;
+    return;
+  }
+  lockPointer();
+  // A resume right after Escape can land inside the browser's ~1s pointer-lock
+  // cooldown. Retry once the cooldown is safely past so a single press resumes play.
+  setTimeout(() => { if (G.paused && !G.locked && !G.noLock) lockPointer(); }, 1100);
+}
 $('pause').addEventListener('click', (e) => {
   if (e.target.closest('.no-resume')) return;
-  lockPointer();
-  // The first click after Escape can land inside the browser's ~1s pointer-lock
-  // cooldown. Retry once the cooldown is safely past so a single click resumes play.
-  setTimeout(() => { if (G.paused && !G.locked && !G.noLock) lockPointer(); }, 1100);
+  resumeFromPause();
 });
 $('pMusic').addEventListener('click', () => {
   Sound.toggleMusic();
