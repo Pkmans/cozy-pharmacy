@@ -673,7 +673,6 @@ const PhoneView = {
     }, () => Sound.sfx.place());
   },
   after() {
-    handHolder.visible = true;
     refreshOrderCard();
   },
 };

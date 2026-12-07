@@ -4,6 +4,10 @@ const CH = { ship: null, shipT: 45, messT: 150, bowlT: 150, bowlFull: true, stag
 // ---------- spare spots on the tables (counting table 0-3 and 6-9, liquid table 4-5) ----------
 // Anything you can carry (bottles, stock bottles, syrups, shop items, restock bottles, vaccines)
 // can be set down on a free spot and picked up again later.
+// is either hand holding something of this type?
+function carrying(type) {
+  return [G.hands.left, G.hands.right].some((h) => h && h.type === type);
+}
 const STAGE_PILL = [0, 1, 2, 3, 6, 7, 8, 9];
 const STAGE_LIQ = [4, 5];
 const STAGEABLE = new Set(['vial', 'stock', 'syrup', 'otc', 'restock', 'flu']);
@@ -215,7 +219,7 @@ async function act_restock(i) {
   b.group.visible = true;
   Sound.sfx.clink(0.5);
   burstAt(p.clone().add(V3(0, 0.12, 0.05)), 'sparkle', 3, 0.05);
-  if (CH.ship && !CH.ship.items.length && !(G.hand && G.hand.type === 'restock') && !stagedRestock()) finishShipment();
+  if (CH.ship && !CH.ship.items.length && !carrying('restock') && !stagedRestock()) finishShipment();
   refreshOrderCard();
 }
 function finishShipment() {
@@ -696,7 +700,7 @@ async function act_stockFluFridge() {
   refreshFluFridge();
   Sound.sfx.clink(0.6);
   toast(`Flu vaccines restocked (${CH.fluStock} in the fridge)`);
-  if (CH.ship && !CH.ship.items.length && !(G.hand && G.hand.type === 'restock') && !stagedRestock()) finishShipment();
+  if (CH.ship && !CH.ship.items.length && !carrying('restock') && !stagedRestock()) finishShipment();
   refreshOrderCard();
 }
 function fridgePrompt() {
@@ -1057,7 +1061,7 @@ const FluView = {
 // ---------- chore list, rewards and timing ----------
 function choreList() {
   const out = [];
-  if (CH.ship) out.push(CH.ship.opened ? `Restock the shelves (${CH.ship.items.length + (G.hand && G.hand.type === 'restock' ? 1 : 0)} left)` : 'Unpack the shipment (back shelves)');
+  if (CH.ship) out.push(CH.ship.opened ? `Restock the shelves (${CH.ship.items.length + (G.hands.left && G.hands.left.type === 'restock' ? 1 : 0) + (G.hands.right && G.hands.right.type === 'restock' ? 1 : 0)} left)` : 'Unpack the shipment (back shelves)');
   for (const t of W.tidy) if (t.messy) out.push(`Tidy the ${t.name} shelf`);
   if (!CH.bowlFull) out.push('Feed Biscuit (bowl by his bed)');
   return out;
@@ -1193,7 +1197,7 @@ function binPrompt(i) {
       Focus.enter(BinView);
     } };
   }
-  if (o && o.pickup && G.hand && G.hand.type === 'pickup') return { text: `Bring the bag to ${o.patient} at the counter` };
+  if (o && o.pickup && carrying('pickup')) return { text: `Bring the bag to ${o.patient} at the counter` };
   return { text: `Pick-up bin · ${label}${b.bags && b.bags.length ? ` (${b.bags.length} bag${b.bags.length > 1 ? 's' : ''})` : ''}` };
 }
 

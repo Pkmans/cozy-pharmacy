@@ -752,7 +752,7 @@ const Sound = (() => {
   const FORMANTS = { a: [800, 1250], e: [520, 1900], i: [330, 2300], o: [520, 900], u: [360, 820], y: [330, 2200] };
   const VOWEL_OF = 'aeeiiouuy';
   function babbleInto(ac, dest, t0, text, voice = {}, speed = 26) {
-    const base = voice.pitch || 300;
+    const base = (voice.pitch || 300) * 1.3; // voices sit a bit higher, chirpier
     const chars = [...text.toLowerCase()].slice(0, 90);
     const end = text.trim().slice(-1);
     let i = 0;
@@ -779,7 +779,7 @@ const Sound = (() => {
       o.frequency.setValueAtTime(f * 1.06, t);
       o.frequency.exponentialRampToValueAtTime(f * (vowel ? 0.92 : 1.0), t + len);
       const g = ac.createGain();
-      const peak = vowel ? 0.2 : 0.13;
+      const peak = vowel ? 0.085 : 0.055;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(peak, t + 0.008);
       g.gain.setValueAtTime(peak, t + len * 0.5);

@@ -52,9 +52,16 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 initPills();
 const W = buildWorld(scene);
-const handHolder = new THREE.Group();
-handHolder.position.set(0.21, -0.2, -0.46);
-camera.add(handHolder);
+// one holder per hand; `handHolder` is whichever hand is active right now
+const holders = { left: new THREE.Group(), right: new THREE.Group() };
+holders.left.position.set(-0.21, -0.2, -0.46);
+holders.right.position.set(0.21, -0.2, -0.46);
+camera.add(holders.left, holders.right);
+const handHolder = {
+  get group() {
+    return holders[G.side];
+  },
+};
 Arms.setup(scene, camera);
 Focus.setup(scene, camera);
 CountView.setup(W.tray);
@@ -131,7 +138,7 @@ function updatePlayer(dt) {
   const bobY = P.onGround ? Math.sin(P.bob) * (sp > 3 ? 0.032 : 0.02) * Math.min(1, sp / 2) : 0;
   camera.position.set(P.x, 1.62 + bobY + P.y, P.z);
   camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
-  handHolder.position.set(0.21 + Math.cos(P.bob * 0.5) * 0.008 * Math.min(1, sp), -0.2 + Math.abs(Math.sin(P.bob * 0.5)) * 0.01 * Math.min(1, sp), -0.46);
+  for (const [side, sx] of [['left', -1], ['right', 1]]) holders[side].position.set(sx * (0.21 + Math.cos(P.bob * 0.5) * 0.008 * Math.min(1, sp)), -0.2 + Math.abs(Math.sin(P.bob * 0.5 + (sx < 0 ? 1.2 : 0))) * 0.01 * Math.min(1, sp), -0.46);
 }
 
 // ---------- held items ----------
@@ -145,11 +152,45 @@ const HAND_POSE = {
   flu: { pos: new THREE.Vector3(-0.02, -0.03, -0.02), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.35, 0)), scale: 1.8 },
   pickup: { pos: new THREE.Vector3(0.0, -0.17, -0.06), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, -0.3, 0)), scale: 0.7 },
 };
+// Two hands. G.hand is the item in the *active* hand (G.side); every prompt and action works with
+// that hand, so the rest of the game doesn't need to know there are two. Left click uses the left
+// hand, right click the right hand.
+G.hands = { left: null, right: null };
+G.side = 'right';
+Object.defineProperty(G, 'hand', {
+  get() {
+    return G.hands[G.side];
+  },
+  set(v) {
+    G.hands[G.side] = v;
+  },
+});
+const otherSide = (s) => (s === 'left' ? 'right' : 'left');
+// run fn as if `side` were the active hand (used to work out what each click would do)
+function withSide(side, fn) {
+  const prev = G.side;
+  G.side = side;
+  try {
+    return fn();
+  } finally {
+    G.side = prev;
+  }
+}
+function mirrorPose(pose, side) {
+  if (side === 'right') return { pos: pose.pos, quat: pose.quat };
+  const e = new THREE.Euler().setFromQuaternion(pose.quat);
+  return { pos: new THREE.Vector3(-pose.pos.x, pose.pos.y, pose.pos.z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(e.x, -e.y, -e.z)) };
+}
 function holdItem(item) {
-  G.hand = item;
+  // into the active hand, or the other one if that's taken
+  let side = G.side;
+  if (G.hands[side] && G.hands[side] !== item) side = otherSide(side);
+  G.hands[side] = item;
   const pose = HAND_POSE[item.type];
+  const mp = mirrorPose(pose, side);
   item.obj.userData.baseScale = new THREE.Vector3(pose.scale, pose.scale, pose.scale);
-  return flyTo(item.obj, handHolder, pose.pos, pose.quat, 0.38, 0.04);
+  refreshHolding();
+  return flyTo(item.obj, holders[side], mp.pos, mp.quat, 0.38, 0.04);
 }
 function releaseHand() {
   const h = G.hand;
@@ -786,7 +827,6 @@ function act_toBasket() {
 
 // ---------- the phone ----------
 function act_call() {
-  handHolder.visible = false;
   Focus.enter(PhoneView);
 }
 function pickSwapMed(o, it) {
@@ -1051,16 +1091,23 @@ const HELD_ARM = {
 };
 const SHOULDER_CAM = new THREE.Vector3(0.26, -0.42, 0.1);
 function updateHeldArms() {
-  const h = G.hand;
-  if (G.mode !== 'play' || !h) {
-    if (Arms.right.mode === 'cam') Arms.hide(Arms.right);
-    return;
+  // held items only show while walking around; close-ups use their own hands
+  for (const side of ['left', 'right']) holders[side].visible = G.mode === 'play';
+  for (const side of ['left', 'right']) {
+    const arm = Arms[side];
+    const h = G.hands[side];
+    if (G.mode !== 'play' || !h) {
+      if (arm.mode === 'cam') Arms.hide(arm);
+      continue;
+    }
+    const a = HELD_ARM[h.type];
+    const sx = side === 'right' ? 1 : -1;
+    Arms.pose(arm, a.pose);
+    const grip = holders[side].position.clone().add(V3(a.grip[0] * sx, a.grip[1], a.grip[2]));
+    const sh = V3(SHOULDER_CAM.x * sx, SHOULDER_CAM.y, SHOULDER_CAM.z);
+    const dir = grip.clone().sub(sh).normalize();
+    Arms.placeCam(arm, grip.clone().addScaledVector(dir, -a.dist), dir, UP, a.roll * sx);
   }
-  const a = HELD_ARM[h.type];
-  Arms.pose(Arms.right, a.pose);
-  const grip = handHolder.position.clone().add(V3(...a.grip));
-  const dir = grip.clone().sub(SHOULDER_CAM).normalize();
-  Arms.placeCam(Arms.right, grip.clone().addScaledVector(dir, -a.dist), dir, UP, a.roll);
 }
 
 // soft reflections from a tiny warm "room" so glass, steel and plastic catch light
@@ -1255,36 +1302,72 @@ function promptFor(id) {
 }
 const ray = new THREE.Raycaster();
 ray.far = 2.6;
+// what each hand would do with whatever is under the crosshair
 let currentPrompt = null;
+let handPrompts = { left: null, right: null };
+function promptsAt(hits) {
+  const out = {};
+  for (const side of ['left', 'right']) {
+    out[side] = null;
+    for (const h of hits) {
+      if (h.object.userData.interact === 'block') break;
+      const pr = withSide(side, () => promptFor(h.object.userData.interact));
+      if (pr) {
+        out[side] = pr;
+        break;
+      }
+    }
+  }
+  return out;
+}
 function updateInteraction() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
-  const hits = ray.intersectObjects(hitList, false);
-  let pr = null;
-  for (const h of hits) {
-    if (h.object.userData.interact === 'block') break;
-    pr = promptFor(h.object.userData.interact);
-    if (pr) break;
-  }
-  setPrompt(pr);
+  setPrompt(promptsAt(ray.intersectObjects(hitList, false)));
 }
 let lastPromptText = '';
-function setPrompt(pr) {
-  currentPrompt = pr;
+// E uses the right hand's action if it has one, otherwise the left's
+function preferredSide(ps) {
+  if (ps.right && ps.right.act) return 'right';
+  if (ps.left && ps.left.act) return 'left';
+  return null;
+}
+function setPrompt(ps) {
+  ps = ps || { left: null, right: null };
+  handPrompts = ps;
+  const side = preferredSide(ps);
+  currentPrompt = side ? ps[side] : ps.right || ps.left;
   const el = $('prompt');
-  const txt = pr ? (pr.act ? `<span class="key">E</span>${pr.text}` : `<span class="dim">${pr.text}</span>`) : '';
+  const L = ps.left, R = ps.right;
+  const line = (pr, key) => (pr.act ? `<span class="key">${key}</span>${pr.text}` : `<span class="dim">${pr.text}</span>`);
+  let txt = '';
+  if (L && R && L.text === R.text) txt = line(R, 'E');
+  else if (L || R) {
+    // the two hands would do different things: show what each mouse button does
+    const any = (L && L.act) || (R && R.act);
+    const parts = [];
+    if (L && (L.act || !any)) parts.push(line(L, 'L-click'));
+    if (R && (R.act || !any)) parts.push(line(R, 'R-click'));
+    txt = parts.join('<span class="sep"></span>');
+  }
   if (txt !== lastPromptText) {
     el.innerHTML = txt;
-    el.classList.toggle('show', !!pr);
+    el.classList.toggle('show', !!(L || R));
     lastPromptText = txt;
   }
-  $('crosshair').classList.toggle('active', !!(pr && pr.act));
+  $('crosshair').classList.toggle('active', !!side);
 }
-function interact() {
-  if (G.mode !== 'play' || !currentPrompt || !currentPrompt.act) return;
+function interact(side) {
+  if (G.mode !== 'play') return;
+  side = side || preferredSide(handPrompts);
+  const pr = side && handPrompts[side];
+  if (!pr || !pr.act) return;
   if (G.busy) return;
   G.busy = true;
   setTimeoutGame(0.3, () => (G.busy = false));
-  currentPrompt.act();
+  // the clicked hand stays active, so anything the action finishes later goes to that hand
+  G.side = side;
+  pr.act();
+  refreshHolding();
 }
 
 // ---------- HUD ----------
@@ -1329,28 +1412,28 @@ function refreshOrderCard() {
   el.innerHTML = html;
   refreshHolding();
 }
+function heldLabel(h) {
+  if (h.type === 'rx') return 'prescription';
+  if (h.type === 'stock') return `<span class="sw" style="background:${MEDS[h.med].color}"></span>${MEDS[h.med].name} stock bottle`;
+  if (h.type === 'syrup') return `<span class="sw" style="background:${LIQUIDS[h.liq].color}"></span>${LIQUIDS[h.liq].name} syrup`;
+  if (h.type === 'otc') return `<span class="sw" style="background:${PRODUCTS[h.product][2]}"></span>${PRODUCTS[h.product][0]}`;
+  if (h.type === 'restock') return h.flu ? '<span class="sw" style="background:#3f7fd0"></span>flu vaccines for the flu fridge' : `<span class="sw" style="background:${MEDS[h.med].color}"></span>new ${MEDS[h.med].name} for the shelf`;
+  if (h.type === 'flu') return '<span class="sw" style="background:#7fbdf0"></span>flu vaccine';
+  if (h.type === 'pickup') return `<span class="sw" style="background:#dcebe2"></span>${h.bag && h.bag.name ? h.bag.name + "'s bag" : 'pickup bag'}`;
+  const d = h.vial.data;
+  const word = bottleWord(d.kind);
+  const filled = d.kind === 'liquid' ? d.ml > 0 : d.count > 0;
+  const amt = d.kind === 'liquid' ? `${d.ml} mL` : `${d.count}`;
+  const nm = d.item ? itemName(d.item) + ' ' : '';
+  return d.capped ? `${nm}${word} (${amt}), capped` : filled ? `filled ${nm}${word}` : d.labeled ? `labeled ${nm}${word}` : `empty ${word}`;
+}
 function refreshHolding() {
-  const h = G.hand;
-  let t = '';
-  if (h) {
-    if (h.type === 'rx') t = 'Holding: prescription';
-    else if (h.type === 'stock') t = `Holding: <span class="sw" style="background:${MEDS[h.med].color}"></span>${MEDS[h.med].name} stock bottle`;
-    else if (h.type === 'syrup') t = `Holding: <span class="sw" style="background:${LIQUIDS[h.liq].color}"></span>${LIQUIDS[h.liq].name} syrup`;
-    else if (h.type === 'otc') t = `Holding: <span class="sw" style="background:${PRODUCTS[h.product][2]}"></span>${PRODUCTS[h.product][0]}`;
-    else if (h.type === 'restock') t = h.flu ? 'Holding: <span class="sw" style="background:#3f7fd0"></span>flu vaccines for the flu fridge' : `Holding: <span class="sw" style="background:${MEDS[h.med].color}"></span>new ${MEDS[h.med].name} for the shelf`;
-    else if (h.type === 'flu') t = 'Holding: <span class="sw" style="background:#7fbdf0"></span>flu vaccine';
-    else if (h.type === 'pickup') t = `Holding: <span class="sw" style="background:#dcebe2"></span>${h.bag && h.bag.name ? h.bag.name + "'s bag" : 'pickup bag'}`;
-    else {
-      const d = h.vial.data;
-      const word = bottleWord(d.kind);
-      const filled = d.kind === 'liquid' ? d.ml > 0 : d.count > 0;
-      const amt = d.kind === 'liquid' ? `${d.ml} mL` : `${d.count}`;
-      const nm = d.item ? itemName(d.item) + ' ' : '';
-      t = d.capped ? `Holding: ${nm}${word} (${amt}), capped` : filled ? `Holding: filled ${nm}${word}` : d.labeled ? `Holding: labeled ${nm}${word}` : `Holding: empty ${word}`;
-    }
-  }
-  $('holding').innerHTML = t;
-  $('holding').classList.toggle('show', !!t);
+  const L = G.hands.left, R = G.hands.right;
+  const rows = [];
+  if (L) rows.push(`<div class="hold-row"><span class="hand-tag">Left hand</span>${heldLabel(L)}</div>`);
+  if (R) rows.push(`<div class="hold-row"><span class="hand-tag">Right hand</span>${heldLabel(R)}</div>`);
+  $('holding').innerHTML = rows.join('');
+  $('holding').classList.toggle('show', rows.length > 0);
 }
 function refreshStats() {
   const l = levelFor(G.xp);
@@ -1410,7 +1493,7 @@ function burstAt(pos, kind, n, spread = 0.15) {
 }
 function handWorld() {
   const p = new THREE.Vector3();
-  handHolder.getWorldPosition(p);
+  handHolder.group.getWorldPosition(p);
   return p;
 }
 const steam = [];
@@ -1578,25 +1661,16 @@ canvas.addEventListener('mousedown', (e) => {
   }
   if (G.mode !== 'play') return;
   if (G.locked) {
-    if (e.button === 0) interact();
+    if (e.button === 0) interact('left');
+    else if (e.button === 2) interact('right');
   } else if (G.noLock) drag = { x: e.clientX, y: e.clientY, moved: 0 };
 });
 window.addEventListener('mouseup', (e) => {
   if (G.mode === 'focus') Focus.onUp(e.button);
-  if (drag && G.mode === 'play' && drag.moved < 6) {
+  if (drag && G.mode === 'play' && drag.moved < 6 && (e.button === 0 || e.button === 2)) {
     ray.setFromCamera({ x: ndc(e)[0], y: ndc(e)[1] }, camera);
-    const hits = ray.intersectObjects(hitList, false);
-    for (const h of hits) {
-      if (h.object.userData.interact === 'block') break;
-      const pr = promptFor(h.object.userData.interact);
-      if (pr) {
-        if (pr.act) {
-          currentPrompt = pr;
-          interact();
-        }
-        break;
-      }
-    }
+    handPrompts = promptsAt(ray.intersectObjects(hitList, false));
+    interact(e.button === 0 ? 'left' : 'right');
   }
   drag = null;
 });
@@ -1640,6 +1714,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (G.paused) return;
   if (G.mode === 'play' && e.code === 'KeyE') interact();
+  // Q/R as keyboard stand-ins for the left/right hand
+  if (G.mode === 'play' && e.code === 'KeyQ') interact('left');
+  if (G.mode === 'play' && e.code === 'KeyR') interact('right');
   if (G.mode === 'focus') Focus.onKey(e.code, true);
 });
 window.addEventListener('keyup', (e) => {

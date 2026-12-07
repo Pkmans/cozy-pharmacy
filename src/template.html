@@ -33,6 +33,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1622; fon
 #prompt.show { opacity: 1; transform: translate(-50%, 0); }
 #prompt .key { display: inline-block; min-width: 24px; padding: 2px 7px; margin-right: 9px; border-radius: 7px; background: var(--honey); color: #fff; font-weight: 900; text-align: center; box-shadow: 0 2px 0 #2f62a8; }
 #prompt .dim { color: var(--soft); font-weight: 700; }
+#prompt .sep { display: inline-block; width: 1px; height: 18px; margin: 0 14px; vertical-align: middle; background: rgba(90,111,136,0.35); }
+#holding .hold-row + .hold-row { margin-top: 3px; }
+#holding .hand-tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(63,127,208,0.14); color: var(--honey); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; }
 
 #orderCard { position: fixed; left: 18px; top: 18px; width: 318px; padding: 14px 16px 12px; }
 .oc-title { font-weight: 900; font-size: 17px; }
@@ -189,7 +192,7 @@ input[type=range] { accent-color: #3f7fd0; }
   <div id="orderCard" class="card"></div>
   <div id="stats" class="card"></div>
   <div id="holding" class="card"></div>
-  <div id="corner"><div id="musicState">♪</div><div>WASD move · Shift run · E interact · M music · N next song · F fullscreen · Esc pause</div></div>
+  <div id="corner"><div id="musicState">♪</div><div>WASD move · Shift run · E interact · Left / right click: left / right hand · M music · N next song · F fullscreen · Esc pause</div></div>
   <div id="toast"></div>
   <div id="levelUp" class="card hidden"></div>
 </div>
@@ -214,7 +217,7 @@ input[type=range] { accent-color: #3f7fd0; }
       <div><i>4</i>Count by fives on the tray, cap it, and put it in the pick-up basket</div>
       <div><i>✦</i>Level up to unlock warning stickers, shop requests, syrups and allergy calls</div>
     </div>
-    <div class="keys"><b>WASD</b> walk · <b>Shift</b> run · <b>Mouse</b> look · <b>E</b> or <b>Click</b> interact · <b>M</b> music · <b>F</b> fullscreen · <b>Esc</b> pause</div>
+    <div class="keys"><b>WASD</b> walk · <b>Shift</b> run · <b>Mouse</b> look · <b>Left / Right click</b> use your left / right hand · <b>E</b> interact · <b>M</b> music · <b>F</b> fullscreen · <b>Esc</b> pause</div>
     <div class="startRow"><button id="startBtn" class="btn">Open the shop ☕</button><button id="startFs" class="btn small ghost">⛶ Fullscreen</button></div>
   </div>
 </div>
