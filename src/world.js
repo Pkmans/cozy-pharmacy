@@ -576,6 +576,9 @@ function buildWorld(scene) {
   hitbox(scene, 0.34, 0.32, 0.55, -6.56, 1.06, 0.42, 'liqStation');
   rbox(scene, 0.14, 0.005, 0.3, 0.002, mat('#fde4ea', { roughness: 0.9 }), -6.4, 0.9225, 0.92, { cast: false });
   for (let i = 0; i < 2; i++) W.stageSlots.push(new THREE.Vector3(-6.4, 0.925, 0.85 + i * 0.14));
+  // a second spare mat at the far end of the counting table (slots 6-9)
+  rbox(scene, 0.15, 0.005, 0.58, 0.002, mat('#d6e6f7', { roughness: 0.9 }), -6.42, 0.9225, -2.71, { cast: false });
+  for (let i = 0; i < 4; i++) W.stageSlots.push(new THREE.Vector3(-6.42, 0.925, -2.92 + i * 0.14));
   W.stageSlots.forEach((p, i) => hitbox(scene, 0.13, 0.2, 0.13, p.x, p.y + 0.08, p.z, 'stage:' + i));
 
   // apothecary cabinet
@@ -604,7 +607,7 @@ function buildWorld(scene) {
   }
   addMesh(fr, new THREE.PlaneGeometry(0.86, 1.56), new THREE.MeshPhysicalMaterial({ color: '#dff1f8', roughness: 0.04, transparent: true, opacity: 0.22, clearcoat: 1 }), 0, 1.05, 0.355, { cast: false });
   box(fr, 0.03, 0.5, 0.04, mat('#c9ccd1', { metalness: 0.9, roughness: 0.25 }), 0.38, 1.05, 0.38);
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.075), new THREE.MeshStandardMaterial({ map: canvasTex(drawCategory('VACCINES', '#3f7f74')), roughness: 0.6 }));
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.075), new THREE.MeshStandardMaterial({ map: canvasTex(drawCategory('COLD STORAGE', '#3f7f74')), roughness: 0.6 }));
   fl.position.set(0, 1.88, 0.356);
   fr.add(fl);
   const frL = new THREE.PointLight('#dff4ff', 1.2, 2.2, 2);
@@ -694,19 +697,20 @@ function buildWorld(scene) {
   for (const x of [-0.99, 0.99]) box(wc, 0.03, 1.9, 0.36, oak, x, 0.95, 0);
   box(wc, 2.02, 0.03, 0.36, oak, 0, 1.9, 0);
   const letters = ['A-B', 'C-D', 'E-F', 'G-H', 'I-K', 'L-M', 'N-O', 'P-R', 'S', 'T-V', 'W-Z', 'Ø'];
-  const bagM = mat('#f8f4ea', { roughness: 0.95 });
+  W.bins = [];
   for (let r = 0; r < 4; r++)
     for (let c = 0; c < 3; c++) {
       const i = r * 3 + c;
       const x = -0.64 + c * 0.64, y = 0.22 + (3 - r) * 0.44;
       box(wc, 0.6, 0.38, 0.02, mat('#e6edf5', { roughness: 0.8 }), x, y, -0.16, { cast: false });
       box(wc, 0.62, 0.02, 0.34, oak, x, y - 0.2, 0.01);
-      const n = randInt(1, 4);
-      for (let k = 0; k < n; k++) {
-        const bh = rand(0.2, 0.3);
-        rbox(wc, rand(0.12, 0.16), bh, 0.09, 0.01, bagM, x - 0.2 + k * 0.13, y - 0.19 + bh / 2, 0.04, { rz: rand(-0.08, 0.08) });
-        addMesh(wc, new THREE.PlaneGeometry(0.06, 0.035), mat('#9fd0b0', { roughness: 0.8 }), x - 0.2 + k * 0.13, y - 0.04, 0.087, { cast: false });
-      }
+      // the bags inside are filled in each morning (chores.js), filed by last name
+      const contents = new THREE.Group();
+      contents.position.set(x, y - 0.19, 0.04);
+      contents.userData.noMerge = true;
+      wc.add(contents);
+      W.bins.push({ i, letters: letters[i], x, y, contents });
+      hitbox(wc, 0.6, 0.38, 0.34, x, y, 0.02, 'bin:' + i);
       const lab = new THREE.MeshStandardMaterial({ map: canvasTex(drawBinLabel(letters[i])), roughness: 0.6 });
       addMesh(wc, new THREE.PlaneGeometry(0.1, 0.05), lab, x, y - 0.2, 0.182, { cast: false });
     }
@@ -714,6 +718,61 @@ function buildWorld(scene) {
   addMesh(wc, new THREE.PlaneGeometry(1.1, 0.28), wcs, 0, 2.05, 0.02, { cast: false });
   col(6.45, 7, -1.4, 0.7);
   makePlant(scene, 6.4, 0, -5.6 + 0.05, 1.3, 1);
+
+  // ---------- flu shot corner (shop floor, front right): a chair and a little vaccine fridge ----------
+  {
+    const wood = mat('#d9b98c', { roughness: 0.6 });
+    const cushion = mat('#8fc1d8', { roughness: 0.9 });
+    const ch = new THREE.Group();
+    ch.position.set(6.55, 0, 2.62);
+    ch.rotation.y = -Math.PI / 2; // the seat faces into the shop (-x)
+    scene.add(ch);
+    for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) box(ch, 0.04, 0.44, 0.04, wood, lx, 0.22, lz);
+    rbox(ch, 0.48, 0.05, 0.46, 0.015, wood, 0, 0.46, 0);
+    rbox(ch, 0.44, 0.05, 0.42, 0.025, cushion, 0, 0.5, 0.01);
+    rbox(ch, 0.48, 0.42, 0.04, 0.015, wood, 0, 0.72, -0.22);
+    rbox(ch, 0.4, 0.3, 0.03, 0.02, cushion, 0, 0.74, -0.195);
+    for (const sx of [-1, 1]) {
+      box(ch, 0.04, 0.2, 0.04, wood, sx * 0.24, 0.6, 0.16);
+      rbox(ch, 0.06, 0.03, 0.4, 0.012, wood, sx * 0.24, 0.71, -0.02);
+    }
+    col(6.28, 6.95, 2.34, 2.9);
+    W.fluSeat = new THREE.Vector3(6.52, 0, 2.62);
+    // mini fridge with a tray of swabs and syringes on top
+    const mf = new THREE.Group();
+    mf.position.set(6.66, 0, 3.55);
+    mf.rotation.y = -Math.PI / 2;
+    scene.add(mf);
+    rbox(mf, 0.48, 0.86, 0.5, 0.03, mat('#eef2f5', { roughness: 0.35, metalness: 0.1 }), 0, 0.43, 0);
+    addMesh(mf, new THREE.PlaneGeometry(0.38, 0.5), new THREE.MeshStandardMaterial({ color: '#cfe6f1', roughness: 0.5, emissive: '#b9e0f2', emissiveIntensity: 0.4 }), 0, 0.5, 0.236, { cast: false });
+    box(mf, 0.36, 0.01, 0.2, mat('#c9d4da', { roughness: 0.3 }), 0, 0.42, 0.12, { cast: false });
+    W.fluVials = [];
+    for (let i = 0; i < 10; i++) {
+      const v = makeFluVial();
+      v.group.position.set(-0.14 + (i % 5) * 0.07, i < 5 ? 0.43 : 0.6, 0.15);
+      if (i >= 5) box(mf, 0.36, 0.01, 0.2, mat('#c9d4da', { roughness: 0.3 }), 0, 0.59, 0.12, { cast: false });
+      v.group.userData.noMerge = true;
+      mf.add(v.group);
+      W.fluVials.push(v.group);
+    }
+    addMesh(mf, new THREE.PlaneGeometry(0.42, 0.6), new THREE.MeshPhysicalMaterial({ color: '#e4f4fb', roughness: 0.05, transparent: true, opacity: 0.25, clearcoat: 1 }), 0, 0.5, 0.252, { cast: false });
+    box(mf, 0.02, 0.3, 0.03, mat('#c9ccd1', { metalness: 0.9, roughness: 0.25 }), 0.19, 0.55, 0.27);
+    const ml = new THREE.PointLight('#dff4ff', 0.5, 0.9, 2);
+    ml.position.set(0, 0.55, 0.15);
+    mf.add(ml);
+    // supply tray on top
+    rbox(mf, 0.36, 0.02, 0.24, 0.01, mat('#bcd8ec', { roughness: 0.5 }), 0, 0.87, 0.04);
+    rbox(mf, 0.1, 0.05, 0.07, 0.008, mat('#f4f6f8', { roughness: 0.6 }), -0.1, 0.905, 0.04);
+    for (let i = 0; i < 3; i++) rbox(mf, 0.04, 0.004, 0.04, 0.004, mat('#cfd8e6', { roughness: 0.3, metalness: 0.4 }), -0.1 + i * 0.012, 0.935 + i * 0.004, 0.04 - i * 0.01, { cast: false });
+    for (let i = 0; i < 4; i++) addMesh(mf, new THREE.CylinderGeometry(0.004, 0.004, 0.09, 8), mat('#eef6fb', { roughness: 0.2 }), 0.05 + i * 0.02, 0.885, 0.04, { rx: Math.PI / 2, cast: false });
+    hitbox(scene, 0.62, 1.0, 0.62, 6.62, 0.5, 3.55, 'fluFridge');
+    col(6.36, 6.95, 3.28, 3.82);
+    // sign on the wall
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.18), new THREE.MeshStandardMaterial({ map: canvasTex(drawHangSign('Flu Shots', '#3f7fd0')), roughness: 0.6 }));
+    sg.position.set(6.94, 2.33, 3.0);
+    sg.rotation.y = -Math.PI / 2;
+    scene.add(sg);
+  }
   // wall clock
   const clk = new THREE.Group();
   clk.position.set(6.97, 2.35, -2.6);
@@ -791,7 +850,9 @@ function buildWorld(scene) {
     for (const side of [-1, 1]) {
       const pair = prods[side > 0 ? 0 : 1];
       // a few boxes on each side stay separate so they can get knocked over and tidied
-      const loose = new Set([`${randInt(0, 1)}:${randInt(0, 3)}`, `${randInt(1, 2)}:${randInt(4, 7)}`, `3:${randInt(1, 6)}`, `2:${randInt(0, 2)}`]);
+      // two loose boxes in each product section (on different rows) so they can be mixed up
+      const rowsA = [0, 1, 2, 3].sort(() => Math.random() - 0.5), rowsB = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+      const loose = new Set([`${rowsA[0]}:${randInt(0, 3)}`, `${rowsA[1]}:${randInt(0, 3)}`, `${rowsB[0]}:${randInt(4, 7)}`, `${rowsB[1]}:${randInt(4, 7)}`]);
       const tidy = { name: cats[side > 0 ? 0 : 1], side, x, z, items: [], messy: false, id: W.tidy.length };
       W.tidy.push(tidy);
       for (let r = 0; r < 4; r++) {
@@ -801,11 +862,12 @@ function buildWorld(scene) {
           const half = k < 4 ? 0 : 1;
           const lx = half ? 0.15 + (k - 4) * 0.2 : -0.75 + k * 0.2;
           const h = 0.17 + (k % 3) * 0.02;
-          const m = productBox(g, pair[side > 0 ? half : 1 - half], lx, y + 0.012, side * 0.37, side > 0 ? 0 : Math.PI, 0.13, h, 0.07);
+          const product = pair[side > 0 ? half : 1 - half];
+          const m = productBox(g, product, lx, y + 0.012, side * 0.37, side > 0 ? 0 : Math.PI, 0.13, h, 0.07);
           if (loose.has(`${r}:${k}`)) {
             m.userData.noMerge = true;
             hitbox(m, 0.2, h + 0.06, 0.26, 0, 0, 0.08, 'mess:' + tidy.id);
-            tidy.items.push({ mesh: m, home: m.position.clone(), homeQuat: m.quaternion.clone(), h });
+            tidy.items.push({ mesh: m, home: m.position.clone(), homeQuat: m.quaternion.clone(), h, product, half });
           }
         }
       }
@@ -964,6 +1026,7 @@ function buildTray() {
   addMesh(group, new THREE.CylinderGeometry(0.06, 0.06, 0.006, 24), mat('#c9a06a', { roughness: 0.95 }), -0.32, 0.0, -0.07);
   hitbox(group, 0.5, 0.14, 0.36, 0, 0.05, 0, 'tray');
   hitbox(group, 0.14, 0.22, 0.14, 0.3, 0.08, -0.215, 'station');
+  hitbox(group, 0.15, 0.24, 0.15, -0.32, 0.09, -0.07, 'stockSpot');
   return {
     group,
     body,

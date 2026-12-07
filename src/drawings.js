@@ -304,14 +304,6 @@ function drawPickupReceipt(o) {
   g.fillText('Total', 24, 288);
   g.textAlign = 'right';
   g.fillText('$8.00', 216, 288);
-  // Perforation line — this is where the player tears.
-  g.strokeStyle = '#a59a85';
-  g.setLineDash([3, 4]);
-  g.beginPath();
-  g.moveTo(10, 332);
-  g.lineTo(230, 332);
-  g.stroke();
-  g.setLineDash([]);
   g.fillStyle = '#7a685c';
   g.font = `400 18px ${HAND}`;
   g.textAlign = 'center';

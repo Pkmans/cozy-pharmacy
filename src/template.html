@@ -22,6 +22,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1622; fon
 #grain { position: fixed; inset: -50%; pointer-events: none; opacity: 0.05; background-image: radial-gradient(rgba(255,255,255,0.9) 1px, transparent 1px); background-size: 3px 3px; animation: grain 1.2s steps(6) infinite; }
 @keyframes grain { 0% { transform: translate(0,0); } 50% { transform: translate(-1%, 1%); } 100% { transform: translate(1%, -1%); } }
 .hidden { display: none !important; }
+.startRow { display: flex; gap: 12px; justify-content: center; align-items: center; }
+.btn.ghost { background: rgba(63,127,208,0.12); color: var(--honey); box-shadow: none; }
 .card { background: rgba(255, 255, 255, 0.93); border-radius: 18px; box-shadow: 0 10px 30px rgba(25, 45, 80, 0.18), inset 0 0 0 2px rgba(255,255,255,0.6); }
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
@@ -187,7 +189,7 @@ input[type=range] { accent-color: #3f7fd0; }
   <div id="orderCard" class="card"></div>
   <div id="stats" class="card"></div>
   <div id="holding" class="card"></div>
-  <div id="corner"><div id="musicState">♪</div><div>WASD move · Shift run · E interact · M music · N next song · Esc pause</div></div>
+  <div id="corner"><div id="musicState">♪</div><div>WASD move · Shift run · E interact · M music · N next song · F fullscreen · Esc pause</div></div>
   <div id="toast"></div>
   <div id="levelUp" class="card hidden"></div>
 </div>
@@ -212,8 +214,8 @@ input[type=range] { accent-color: #3f7fd0; }
       <div><i>4</i>Count by fives on the tray, cap it, and put it in the pick-up basket</div>
       <div><i>✦</i>Level up to unlock warning stickers, shop requests, syrups and allergy calls</div>
     </div>
-    <div class="keys"><b>WASD</b> walk · <b>Shift</b> run · <b>Mouse</b> look · <b>E</b> or <b>Click</b> interact · <b>M</b> music · <b>Esc</b> pause</div>
-    <button id="startBtn" class="btn">Open the shop ☕</button>
+    <div class="keys"><b>WASD</b> walk · <b>Shift</b> run · <b>Mouse</b> look · <b>E</b> or <b>Click</b> interact · <b>M</b> music · <b>F</b> fullscreen · <b>Esc</b> pause</div>
+    <div class="startRow"><button id="startBtn" class="btn">Open the shop ☕</button><button id="startFs" class="btn small ghost">⛶ Fullscreen</button></div>
   </div>
 </div>
 
@@ -224,6 +226,7 @@ input[type=range] { accent-color: #3f7fd0; }
     <div class="row no-resume">
       <button id="pMusic" class="btn small">♪ Music on / off</button>
       <button id="pNext" class="btn small">Next song</button>
+      <button id="pFull" class="btn small">⛶ Fullscreen</button>
       <span>🔈</span><input id="pVol" type="range" min="0" max="1" step="0.01" value="0.75" />
     </div>
   </div>

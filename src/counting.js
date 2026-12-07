@@ -111,7 +111,10 @@ const CountView = (() => {
     counter: true,
     bounds: { u0: -0.225, u1: 0.37, v0: -0.145, v1: 0.15 },
     begin() {
-      const h = releaseHand();
+      // the stock bottle is either in your hand or already standing on the tray's coaster
+      const held = G.hand && G.hand.type === 'stock' ? releaseHand() : null;
+      const h = held || G.stationStock;
+      if (!held) G.stationStock = null;
       C.stock = h.stock;
       C.med = h.stock.med;
       C.vial = G.stationVial;

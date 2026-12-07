@@ -6,6 +6,7 @@ const G = {
   order: null,
   customer: null,
   stationVial: null,
+  stationStock: null, // a stock bottle set down on the tray's coaster
   liquidBottle: null,
   labelQueue: [],
   basket: [],
@@ -141,8 +142,8 @@ const HAND_POSE = {
   syrup: { pos: new THREE.Vector3(0.0, -0.11, 0), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.4, 0)), scale: 0.85 },
   otc: { pos: new THREE.Vector3(0.0, -0.07, 0), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.5, 0)), scale: 0.9 },
   restock: { pos: new THREE.Vector3(0.0, -0.085, 0), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.4, 0)), scale: 1.0 },
-  flu: { pos: new THREE.Vector3(-0.02, 0.0, -0.02), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.25, 0.35, 0)), scale: 1.6 },
-  pickup: { pos: new THREE.Vector3(0.04, -0.2, -0.02), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.0, 0)), scale: 0.85 },
+  flu: { pos: new THREE.Vector3(-0.02, -0.03, -0.02), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.35, 0)), scale: 1.8 },
+  pickup: { pos: new THREE.Vector3(0.0, -0.17, -0.06), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, -0.3, 0)), scale: 0.7 },
 };
 function holdItem(item) {
   G.hand = item;
@@ -178,9 +179,9 @@ function makeOrderFor(c) {
   let forced = G.forceOrder || null;
   G.forceOrder = null;
   if (c.pickup) return makePickupOrder(name, c.pickup);
-  if (!forced && Math.random() < 0.18) forced = { items: [{ kind: 'flu' }] };
+  if (!forced && CH.fluStock > 0 && Math.random() < 0.18) forced = { items: [{ kind: 'flu' }] };
   const o = generateOrder(name, ORDER_LEVEL, forced);
-  if (!forced && Math.random() < 0.15) {
+  if (!forced && CH.fluStock > 0 && Math.random() < 0.15) {
     const f = fluItem();
     Object.assign(f, { order: o, blocked: false, inBasket: false, obj: null, stickersDone: true });
     o.items.push(f);
@@ -282,7 +283,8 @@ function arrive(c) {
   G.basket = [];
   const o0 = G.order;
   const fluOnly = !rxItems(o0).length;
-  say(c, fluOnly ? freshLine(LINES.fluOnly) : personaLine(c, 'greet'), 4.2);
+  if (o0.pickup) say(c, pick([`Hi! I'm picking up for ${c.name}.`, `Hello! There should be a bag here for ${c.name}.`, `Hi there, pick-up for ${c.name}, please.`]), 4.2);
+  else say(c, fluOnly ? freshLine(LINES.fluOnly) : personaLine(c, 'greet'), 4.2);
   const extras = [];
   const shop = otcItems(o0);
   if (shop.length) extras.push(() => pick(OTC_ASKS)(PRODUCTS[shop[0].product][0]));
@@ -310,9 +312,52 @@ function arrive(c) {
   refreshOrderCard();
 }
 function leave(c) {
+  const fromChair = c.state === 'flu';
+  if (fromChair) standUp(c);
   c.state = 'leave';
   c.pi = 0;
   c.path = [worldPoint(-1.8, 0, 3.3), worldPoint(-4.6, 0, 5.2), worldPoint(-4.6, 0, 8.2), worldPoint(-12, 0, 8.4)];
+  if (fromChair) c.path.unshift(worldPoint(5.6, 0, 2.62), worldPoint(2.2, 0, 2.7));
+}
+// ---------- the flu shot chair ----------
+const FLU_PATH = () => [worldPoint(2.2, 0, 2.7), worldPoint(5.6, 0, 2.62), W.fluSeat.clone()];
+function act_walkToFlu() {
+  const c = G.customer;
+  c.state = 'toFlu';
+  c.pi = 0;
+  c.path = FLU_PATH();
+  say(c, freshLine(LINES.fluWalk), 2.6);
+  toast(`${c.name} is heading to the flu shot chair (front right of the shop)`, 3);
+  refreshOrderCard();
+}
+function sitDown(c) {
+  c.state = 'flu';
+  c.faceYaw = -Math.PI / 2;
+  c.seated = true;
+  Sound.sfx.soft();
+  refreshOrderCard();
+}
+function standUp(c) {
+  c.seated = false;
+  const m = c.model;
+  m.body.position.y = 0;
+  for (const l of m.legs) {
+    l.rotation.x = 0;
+    l.userData.knee.rotation.x = 0;
+  }
+  if (c.sleeveRolled && c.sleeveMat) {
+    m.arms[0].children[1].material = c.sleeveMat;
+    c.sleeveRolled = false;
+  }
+}
+function sitPose(c, dt) {
+  const m = c.model;
+  const k = 1 - Math.exp(-6 * dt);
+  m.body.position.y += (0.52 - 0.8 * m.scale - m.body.position.y) * k;
+  for (const l of m.legs) {
+    l.rotation.x += (-Math.PI / 2 - l.rotation.x) * k;
+    l.userData.knee.rotation.x += (Math.PI / 2 - l.userData.knee.rotation.x) * k;
+  }
 }
 function removeCustomer(c) {
   scene.remove(c.model.group);
@@ -325,7 +370,7 @@ function removeCustomer(c) {
 function updateCustomer(c, dt) {
   const m = c.model;
   const pos = m.group.position;
-  if (c.state === 'enter' || c.state === 'leave') {
+  if (c.state === 'enter' || c.state === 'leave' || c.state === 'toFlu' || c.state === 'fromFlu') {
     const tgt = c.path[c.pi];
     const dx = tgt.x - pos.x, dz = tgt.z - pos.z;
     const dist = Math.hypot(dx, dz);
@@ -333,7 +378,12 @@ function updateCustomer(c, dt) {
       c.pi++;
       if (c.pi >= c.path.length) {
         if (c.state === 'enter') arrive(c);
-        else return removeCustomer(c);
+        else if (c.state === 'toFlu') sitDown(c);
+        else if (c.state === 'fromFlu') {
+          c.state = 'wait';
+          c.faceYaw = null;
+          refreshOrderCard();
+        } else return removeCustomer(c);
       }
     } else {
       const stepL = Math.min(dist, c.speed * dt);
@@ -351,18 +401,21 @@ function updateCustomer(c, dt) {
   } else {
     c.yaw = angleLerp(c.yaw, c.faceYaw ?? Math.PI, 1 - Math.exp(-5 * dt));
     c.waitT += dt;
-    if (c.state === 'wait' && G.mode === 'play' && c.sayT <= 0) {
+    if ((c.state === 'wait' || c.state === 'flu') && G.mode === 'play' && c.sayT <= 0) {
       c.idleTalkT -= dt;
       if (c.idleTalkT <= 0) {
         c.idleTalkT = rand(18, 30);
         if (Math.hypot(camera.position.x - pos.x, camera.position.z - pos.z) < 7) say(c, idleTalk(c), 3.4);
       }
     }
-    for (const l of m.legs) l.rotation.x *= 0.85;
+    c.idleT += dt;
+    if (c.seated) sitPose(c, dt);
+    else {
+      for (const l of m.legs) l.rotation.x *= 0.85;
+      m.body.position.y = Math.sin(c.idleT * 1.6) * 0.004;
+    }
     m.arms[0].rotation.x *= 0.9;
     if (!c.holding) m.arms[1].rotation.x *= 0.9;
-    c.idleT += dt;
-    m.body.position.y = Math.sin(c.idleT * 1.6) * 0.004;
     const toCam = Math.atan2(camera.position.x - pos.x, camera.position.z - pos.z) - Math.PI;
     let hy = toCam;
     while (hy > Math.PI) hy -= Math.PI * 2;
@@ -581,6 +634,69 @@ function act_capVial() {
   Focus.enter(CapView);
 }
 
+// The counting station: the pill bottle and the stock bottle can go down in either order.
+// Counting starts once a labeled, empty pill bottle and a stock bottle are both there.
+function act_placeStock() {
+  const h = releaseHand();
+  G.stationStock = h;
+  h.obj.userData.baseScale = null;
+  Sound.sfx.place();
+  flyTo(h.obj, W.tray.group, W.tray.stockSpot, new THREE.Quaternion(), 0.45, 0.06).then(refreshOrderCard);
+}
+function act_pickStationStock() {
+  const h = G.stationStock;
+  G.stationStock = null;
+  Sound.sfx.pickup();
+  holdItem(h);
+  refreshOrderCard();
+}
+function vialReady(v) {
+  const d = v.data;
+  return d.kind === 'pill' && d.labeled && (!d.item || d.item.stickersDone) && d.count === 0;
+}
+function vialNotReady(v) {
+  const d = v.data;
+  if (!d.labeled) return 'label it at the printer first';
+  if (d.item && !d.item.stickersDone) return 'add its warning stickers first (printer)';
+  if (d.count > 0) return 'cap the filled bottle first';
+  return '';
+}
+function stationPrompt(id) {
+  const h = G.hand, sv = G.stationVial, st = G.stationStock;
+  const medName = (x) => MEDS[x.med].name;
+  // holding something
+  if (h && h.type === 'vial') {
+    const d = h.vial.data;
+    if (d.kind === 'liquid') return { text: 'Syrup bottles go to the Liquid Medicines corner' };
+    if (!sv) {
+      if (d.count > 0) return { text: 'This bottle is already filled' };
+      return { text: d.labeled ? 'Set the bottle on the counting station' : 'Set the empty bottle on the counting station', act: act_placeVial };
+    }
+    return stageNear(STAGE_PILL, 'Set this bottle aside on the side mat');
+  }
+  if (h && h.type === 'stock') {
+    if (sv && vialReady(sv) && !st) return { text: `Count ${medName(h)} on the tray`, act: act_startCounting };
+    if (!st) return { text: `Set the ${medName(h)} stock bottle on the tray`, act: act_placeStock };
+    return stageNear(STAGE_PILL, `Set the ${medName(h)} aside on the side mat`);
+  }
+  if (h) return id === 'tray' ? { text: 'Your hands are full' } : stageNear(STAGE_PILL, 'Set it aside on the side mat');
+  // empty hands
+  if (id === 'stockSpot' && st) return { text: `Pick up the ${medName(st)} stock bottle`, act: act_pickStationStock };
+  if (id === 'station' && sv) {
+    if (sv.data.count > 0) return { text: 'Cap the bottle and pick it up', act: act_capVial };
+    if (st && vialReady(sv)) return { text: `Count ${medName(st)} on the tray`, act: act_startCounting };
+    return { text: 'Pick the bottle back up', act: act_pickStationVial };
+  }
+  if (sv && sv.data.count > 0) return { text: 'Cap the bottle and pick it up', act: act_capVial };
+  if (sv && st) {
+    if (vialReady(sv)) return { text: `Count ${medName(st)} on the tray`, act: act_startCounting };
+    return { text: `The bottle isn't ready: ${vialNotReady(sv)}` };
+  }
+  if (sv) return { text: vialReady(sv) ? 'Bring the stock bottle from the shelves' : `Bottle on the station · ${vialNotReady(sv)}` };
+  if (st) return { text: `${medName(st)} is on the tray · bring a labeled pill bottle` };
+  return { text: 'Counting station · set down a pill bottle and a stock bottle' };
+}
+
 // ---------- liquids ----------
 function act_takeSyrup(i) {
   const s = W.syrups[i];
@@ -733,17 +849,6 @@ function checkSoloItem(o, it) {
   if (Math.abs(d.ml - it.ml) > 5) return { it, line: d.ml > it.ml ? `That's more ${LIQUIDS[it.liq].name} than ${it.ml} mL!` : `A bit short of ${it.ml} mL.` };
   return null;
 }
-// Pickup: lift the pre-made bag from its cubby into the player's hands.
-function act_pickupFetch() {
-  const o = G.order;
-  if (!o || !o.pickup || o.pickup.fetched) return;
-  const bag = o.pickup;
-  bag.fetched = true;
-  bag.group.visible = true;
-  bag.group.userData.baseScale = new THREE.Vector3(1, 1, 1);
-  Sound.sfx.pickup();
-  holdItem({ type: 'pickup', bag, obj: bag.group });
-}
 // Pickup: open the card-reader view for the ring-up + receipt tear.
 function act_pickupHandoff() {
   Focus.enter(PickupView);
@@ -799,7 +904,16 @@ function afterFluShot(c, o) {
   if (o.items.every(itemDone) && !G.basket.length) {
     setTimeoutGame(0.6, () => completeOrder(c, o, freshLine(LINES.fluThanks)));
   } else {
+    // back to the counter for the rest of the order
     toast('Flu shot given ✓  Now finish the rest of the order', 3);
+    setTimeoutGame(1.2, () => {
+      if (G.customer !== c || c.state !== 'flu') return;
+      standUp(c);
+      c.state = 'fromFlu';
+      c.pi = 0;
+      c.path = [worldPoint(5.6, 0, 2.62), worldPoint(2.2, 0, 2.7), CUSTOMER_SPOT.clone()];
+      c.faceYaw = null;
+    });
     refreshOrderCard();
   }
 }
@@ -932,8 +1046,8 @@ const HELD_ARM = {
   syrup: { pose: 'grip', grip: [0.058, 0.0, 0.0], dist: 0.05, roll: -1.45 },
   otc: { pose: 'grip', grip: [0.06, -0.005, 0.0], dist: 0.05, roll: -1.45 },
   restock: { pose: 'grip', grip: [0.064, 0.0, 0.0], dist: 0.05, roll: -1.45 },
-  flu: { pose: 'pinch', grip: [0.02, -0.02, 0.1], dist: 0.075, roll: -0.9 },
-  pickup: { pose: 'grip', grip: [0.04, 0.03, 0.06], dist: 0.07, roll: -1.1 },
+  flu: { pose: 'pinch', grip: [0.028, 0.02, 0.0], dist: 0.07, roll: -1.2 },
+  pickup: { pose: 'grip', grip: [0.0, 0.02, -0.05], dist: 0.06, roll: -0.5 },
 };
 const SHOULDER_CAM = new THREE.Vector3(0.26, -0.42, 0.1);
 function updateHeldArms() {
@@ -1009,31 +1123,7 @@ function promptFor(id) {
     if (h.type === 'vial' && h.vial.data.kind === kind && !h.vial.data.labeled) return { text: 'Put the bottle back', act: act_returnVial };
     return { text: `Empty ${bottleWord(kind)}s` };
   }
-  if (id === 'station' || id === 'tray') {
-    if (!sv) {
-      if (h && h.type === 'vial') {
-        const d = h.vial.data;
-        if (d.kind === 'liquid') return { text: 'Syrup bottles go to the Liquid Medicines corner' };
-        if (!d.labeled) return { text: 'Label the bottle first (printer)' };
-        if (d.item && !d.item.stickersDone) return { text: 'Add its warning stickers first (printer)' };
-        if (d.count > 0) return { text: 'This bottle is already filled' };
-        return { text: 'Set the bottle on the counting station', act: act_placeVial };
-      }
-      if (h && h.type === 'stock') return { text: 'Set a labeled bottle here first' };
-      return { text: 'Counting station · bring a labeled pill bottle' };
-    }
-    if (h && h.type === 'stock') {
-      if (sv.data.count > 0) return { text: 'Cap the filled bottle first' };
-      return { text: `Count ${MEDS[h.med].name} on the tray`, act: act_startCounting };
-    }
-    if (!h) {
-      if (sv.data.count > 0) return { text: 'Cap the bottle and pick it up', act: act_capVial };
-      if (id === 'station') return { text: 'Pick the bottle back up', act: act_pickStationVial };
-      return { text: 'Bring the stock bottle from the shelves' };
-    }
-    if (h.type === 'vial') return stageNear(STAGE_PILL, 'Set this bottle aside on the side mat');
-    return { text: 'Your hands are full' };
-  }
+  if (id === 'station' || id === 'tray' || id === 'stockSpot') return stationPrompt(id);
   if (id.startsWith('stage:')) return stagePrompt(+id.split(':')[1]);
   if (id.startsWith('shelf:')) {
     const i = +id.split(':')[1];
@@ -1045,6 +1135,7 @@ function promptFor(id) {
       return { text: `${MEDS[h.med].name} lives on a different shelf` };
     }
     if (h.type === 'restock') {
+      if (h.flu) return { text: 'Flu vaccines go in the little fridge in the flu shot corner' };
       if (h.med !== i) return { text: `${MEDS[h.med].name} goes on its own shelf` };
       if (W.shelf[i].bottles.some((b) => b.empty)) return { text: `Restock ${med.name}`, act: () => act_restock(i) };
       return { text: `The ${med.name} shelf is full` };
@@ -1053,6 +1144,7 @@ function promptFor(id) {
   }
   if (id === 'ship') return shipPrompt();
   if (id === 'fridge') return fridgePrompt();
+  if (id === 'fluFridge') return fluFridgePrompt();
   if (id === 'bowl') return bowlPrompt();
   if (id.startsWith('mess:')) return messPrompt(+id.split(':')[1]);
   if (id.startsWith('syrup:')) {
@@ -1123,13 +1215,21 @@ function promptFor(id) {
   }
   if (id === 'customer') {
     const c = G.customer;
-    if (!c || c.state !== 'wait') return null;
-    if (h && h.type === 'flu' && o && o.items.some((x) => x.kind === 'flu' && x.obj === h.obj)) return { text: `Give ${c.name} the flu shot`, act: act_giveFlu };
+    if (!c) return null;
+    if (c.state === 'toFlu' || c.state === 'fromFlu') return { text: `${c.name} is walking over` };
+    if (c.state === 'flu') {
+      const it = o && o.items.find((x) => x.kind === 'flu' && !x.given);
+      if (!it) return { text: c.name };
+      if (h && h.type === 'flu' && it.obj === h.obj) return { text: `Give ${c.name} the flu shot`, act: act_giveFlu };
+      if (h) return { text: 'Bring a flu vaccine from the little fridge here' };
+      return { text: CH.fluStock ? `${c.name} is ready · grab a flu vaccine from the fridge beside the chair` : 'Out of flu vaccine · a shipment will bring more' };
+    }
+    if (c.state !== 'wait') return null;
     // Will-call pickup: hand over the pre-made bag with a card-reader beat.
     if (o && o.pickup) {
       if (h && h.type === 'pickup' && h.bag === o.pickup) return { text: `Ring up ${c.name} and hand over the bag`, act: act_pickupHandoff };
       if (h) return { text: 'Free your hands to carry their bag over' };
-      if (!o.pickup.fetched) return { text: `${c.name}'s bag is in the Pick-up cubbies` };
+      if (!o.pickup.fetched) return { text: `${c.name}'s bag is on the Pick-up wall, filed by last name` };
       return { text: `Pick the bag back up for ${c.name}` };
     }
     // Solo one-item order: hand the single item straight across, no bag.
@@ -1143,16 +1243,10 @@ function promptFor(id) {
       if (h) return { text: 'Free your hands to bag the order' };
       return { text: `Bag up ${c.name}'s order`, act: act_handOff };
     }
+    if (o && o.items.some((x) => x.kind === 'flu' && !x.given)) return { text: `Show ${c.name} to the flu shot chair`, act: act_walkToFlu };
     return { text: `Chat with ${c.name}`, act: act_chat };
   }
-  if (id === 'pickup') {
-    if (o && o.pickup) {
-      if (h) return { text: 'Free your hands to carry a bag' };
-      if (!o.pickup.fetched) return { text: `Pick up ${o.patient}'s bag`, act: act_pickupFetch };
-      return { text: 'Return to the counter with the bag' };
-    }
-    return { text: 'Ready for Pick-up · bags waiting for their owners' };
-  }
+  if (id.startsWith('bin:')) return binPrompt(+id.split(':')[1]);
   if (id === 'puppy') return { text: G.catCooldown > 0 ? 'Biscuit is wiggling...' : 'Pet Biscuit the puppy', act: act_petPuppy };
   if (id === 'ball') return W.ball.visible ? { text: 'Toss the ball for Biscuit', act: act_ball } : null;
   if (id === 'record') return { text: `Next song ♪  (${Sound.songTitle})`, act: act_nextSong };
@@ -1202,13 +1296,13 @@ function itemIcon(it) {
 }
 function stageText(it, st) {
   if (st === 'new') return G.labelQueue.includes(it) ? (G.printing ? 'printing...' : 'label ready') : 'waiting';
-  if (it.kind === 'flu') return { fetch: 'in the fridge', fetched: 'give it', given: '✓ given' }[st];
+  if (it.kind === 'flu') return { fetch: 'needs a shot', fetched: 'give it', given: '✓ given' }[st];
   const T = { labeled: it.kind === 'pill' ? 'ready to count' : 'ready to pour', stickers: 'needs stickers', filled: 'needs a cap', capped: 'to the basket', basket: '✓ in basket', fetch: 'in the shop', fetched: 'to the basket', blocked: '⚠ allergy' };
   return T[st] || '';
 }
 function itemRow(it) {
   const st = itemStage(it);
-  const sub = it.kind === 'pill' ? `${MEDS[it.med].colorName} ${SHAPE_WORD[MEDS[it.med].shape]}` : it.kind === 'liquid' ? LIQUIDS[it.liq].sub : it.kind === 'flu' ? 'vaccine fridge, right wall' : `${it.aisle} aisle`;
+  const sub = it.kind === 'pill' ? `${MEDS[it.med].colorName} ${SHAPE_WORD[MEDS[it.med].shape]}` : it.kind === 'liquid' ? LIQUIDS[it.liq].sub : it.kind === 'flu' ? 'flu shot chair, front right of the shop' : `${it.aisle} aisle`;
   const warn = it.warnings && it.warnings.length ? `<div class="oc-warn">${it.warnings.map((w) => `<span class="wtag" style="--c:${WARNINGS[w].color}">${WARNINGS[w].text}</span>`).join('')}</div>` : '';
   return `<div class="oc-item ${st === 'basket' || st === 'given' ? 'done' : ''} ${st === 'blocked' ? 'alert' : ''}">${itemIcon(it)}<div class="oc-info"><div class="oc-name">${itemName(it)} <span class="oc-qty">${itemAmount(it)}</span></div><div class="oc-sub">${sub}</div>${warn}</div><div class="oc-stage">${stageText(it, st)}</div></div>`;
 }
@@ -1226,7 +1320,7 @@ function refreshOrderCard() {
   const hasRx = rxItems(o).length > 0;
   let html = `<div class="oc-head"><div class="oc-title">${o.patient}</div><div class="oc-rx">${o.pickup ? 'Pick-up' : hasRx && o.scanned ? 'Rx ' + o.rxNo : ''}</div></div>`;
   if (o.pickup) {
-    html += `<div class="oc-item"><span class="box-ico" style="--c:#dcebe2"></span><div class="oc-info"><div class="oc-name">Ready bag for ${o.patient}</div><div class="oc-sub">Card payment at the reader</div></div><div class="oc-stage">${o.pickup.handed ? '✓ handed' : o.pickup.fetched ? 'carry it over' : 'on the pick-up wall'}</div></div>`;
+    html += `<div class="oc-item"><span class="box-ico" style="--c:#dcebe2"></span><div class="oc-info"><div class="oc-name">Ready bag for ${o.patient}</div><div class="oc-sub">Filed under "${fileName(o.patient)}" · card payment</div></div><div class="oc-stage">${o.pickup.handed ? '✓ handed' : o.pickup.fetched ? 'carry it over' : 'on the pick-up wall'}</div></div>`;
   } else {
     if (!o.scanned) html += `<div class="oc-item"><span class="pill-ico sm unknown"></span><div class="oc-info"><div class="oc-name">Prescription</div><div class="oc-sub">${o.picked ? 'Scan it to see what is on it' : 'Waiting at Drop-off'}</div></div></div>`;
     for (const it of o.items) if (o.scanned || it.kind === 'otc' || it.kind === 'flu') html += itemRow(it);
@@ -1243,8 +1337,8 @@ function refreshHolding() {
     else if (h.type === 'stock') t = `Holding: <span class="sw" style="background:${MEDS[h.med].color}"></span>${MEDS[h.med].name} stock bottle`;
     else if (h.type === 'syrup') t = `Holding: <span class="sw" style="background:${LIQUIDS[h.liq].color}"></span>${LIQUIDS[h.liq].name} syrup`;
     else if (h.type === 'otc') t = `Holding: <span class="sw" style="background:${PRODUCTS[h.product][2]}"></span>${PRODUCTS[h.product][0]}`;
-    else if (h.type === 'restock') t = `Holding: <span class="sw" style="background:${MEDS[h.med].color}"></span>new ${MEDS[h.med].name} for the shelf`;
-    else if (h.type === 'flu') t = 'Holding: <span class="sw" style="background:#7fbdf0"></span>flu shot';
+    else if (h.type === 'restock') t = h.flu ? 'Holding: <span class="sw" style="background:#3f7fd0"></span>flu vaccines for the flu fridge' : `Holding: <span class="sw" style="background:${MEDS[h.med].color}"></span>new ${MEDS[h.med].name} for the shelf`;
+    else if (h.type === 'flu') t = 'Holding: <span class="sw" style="background:#7fbdf0"></span>flu vaccine';
     else if (h.type === 'pickup') t = `Holding: <span class="sw" style="background:#dcebe2"></span>${h.bag && h.bag.name ? h.bag.name + "'s bag" : 'pickup bag'}`;
     else {
       const d = h.vial.data;
@@ -1539,6 +1633,7 @@ window.addEventListener('keydown', (e) => {
     toast(Sound.musicOn ? `♪ Music on · ${Sound.songTitle}` : 'Music off');
   }
   if (e.code === 'KeyN') act_nextSong();
+  if (e.code === 'KeyF') toggleFullscreen();
   if (e.code === 'KeyC') {
     G.showCount = !G.showCount;
     toast(G.showCount ? 'Counter shown' : 'Counter hidden · count by eye!');
@@ -1571,6 +1666,7 @@ $('startBtn').addEventListener('click', () => {
   P.pitch = -0.12;
   G.nextCustomerIn = 2.5;
   startChoresDay();
+  refreshFluFridge();
   applyRewards();
   lockPointer();
   refreshOrderCard();
@@ -1594,6 +1690,31 @@ $('pNext').addEventListener('click', () => {
 });
 $('pVol').addEventListener('input', (e) => Sound.setVolume(+e.target.value));
 $('sumBtn').addEventListener('click', () => nextDay());
+// ---------- fullscreen ----------
+function toggleFullscreen() {
+  const d = document;
+  if (d.fullscreenElement || d.webkitFullscreenElement) {
+    (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    return;
+  }
+  const el = d.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return toast('Fullscreen is not available in this browser');
+  try {
+    const r = req.call(el, { navigationUI: 'hide' });
+    if (r && r.then) r.then(() => { if (G.mode === 'play' && !G.locked && !G.noLock) lockPointer(); }).catch(() => toast('Fullscreen was blocked by the browser'));
+  } catch (e) {
+    toast('Fullscreen was blocked by the browser');
+  }
+}
+function refreshFsButtons() {
+  const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  for (const id of ['pFull', 'startFs']) $(id).textContent = on ? '⛶ Exit fullscreen' : '⛶ Fullscreen';
+}
+document.addEventListener('fullscreenchange', refreshFsButtons);
+document.addEventListener('webkitfullscreenchange', refreshFsButtons);
+$('pFull').addEventListener('click', toggleFullscreen);
+$('startFs').addEventListener('click', toggleFullscreen);
 
 // ---------- main loop ----------
 let last = performance.now();
@@ -1604,6 +1725,18 @@ function frame(now) {
   let dt = (now - last) / 1000;
   last = now;
   dt = Math.min(dt, 0.05);
+  tick(dt);
+  renderer.render(scene, camera);
+}
+// advance the game without drawing (used by automated tests to fast-forward)
+async function fastForward(sec, step = 1 / 30) {
+  for (let t = 0; t < sec; t += step) {
+    tick(step);
+    await null; // let promise callbacks (end of tweens, view exits) run between frames
+  }
+  renderer.render(scene, camera);
+}
+function tick(dt) {
   if (G.mode === 'start') {
     attractT += dt;
     camera.position.set(0.4 + Math.sin(attractT * 0.11) * 1.4, 1.75, 0.5 + Math.sin(attractT * 0.07) * 0.3);
@@ -1673,11 +1806,10 @@ function frame(now) {
   }
   dpos.needsUpdate = true;
   for (const l of W.lamps) l.light.intensity = l.base * (1 + Math.sin(G.t * 2.1 + l.base) * 0.015);
-  renderer.render(scene, camera);
 }
 applyTime(G.clock);
 refreshStats();
 requestAnimationFrame(frame);
 
 // small hook for automated testing
-window.__pharmacy = { G, W, P, keys, camera, scene, Focus, Arms, ScanView, LabelView, CountView, CapView, BagView, WarnView, PourView, PhoneView, PickupView, spawnCustomer, promptFor, interact, setPrompt, applyTime, renderer, makePillMesh, MEDS, LIQUIDS, PRODUCTS, levelFor, addXP, showLevelUp, applyRewards, nextHint, itemStage, refreshOrderCard, generateOrder, CH, FluView, ShipView, TidyView, shipArrive, makeMessy, say, seedPickupBags };
+window.__pharmacy = { ev: (code) => eval(code), ff: fastForward, G, W, P, keys, camera, scene, Focus, Arms, ScanView, LabelView, CountView, CapView, BagView, WarnView, PourView, PhoneView, PickupView, spawnCustomer, promptFor, interact, setPrompt, applyTime, renderer, makePillMesh, MEDS, LIQUIDS, PRODUCTS, levelFor, addXP, showLevelUp, applyRewards, nextHint, itemStage, refreshOrderCard, generateOrder, CH, FluView, ShipView, TidyView, shipArrive, makeMessy, say, seedPickupBags, BinView };

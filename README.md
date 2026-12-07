@@ -8,7 +8,7 @@ find medicine on the shelves, count pills by fives, and level up to unlock new t
 - **Online:** pushed to `main` → automatically deployed to GitHub Pages (see the Actions tab for the URL).
 - **Offline:** run `python3 build.py`, then open `dist/cozy-pharmacy.html` in any browser. No server needed.
 
-**Controls:** WASD walk · Shift run · Mouse look · E / Click interact · M music · Esc pause
+**Controls:** WASD walk · Shift run · Mouse look · E / Click interact · M music · F fullscreen · Esc pause
 
 ## Development
 

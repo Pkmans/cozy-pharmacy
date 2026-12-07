@@ -70,6 +70,12 @@ const Focus = (() => {
   function update(dt) {
     if (view && !view.leaving) view.update(dt);
   }
+  // glide the close-up camera to a new framing in the middle of a view
+  function moveCam(p, dur = 0.5) {
+    const from = { pos: camRef.position.clone(), quat: camRef.quaternion.clone(), fov: camRef.fov };
+    const to = { pos: p.pos, quat: quatLook(p.pos, p.target), fov: p.fov };
+    return camTween(from, to, dur);
+  }
   function clampCursor() {
     const b = view.bounds;
     cursor.u = clamp(cursor.u, b.u0, b.u1);
@@ -143,17 +149,29 @@ const Focus = (() => {
   }
 
   return {
-    setup, enter, exit, update, onMove, onPointer, onDown, onUp, onKey, setPlane, toWorld, setStep, hint, cursor, plane,
+    setup, enter, exit, update, moveCam, onMove, onPointer, onDown, onUp, onKey, setPlane, toWorld, setStep, hint, cursor, plane,
     get view() {
       return view;
     },
     get active() {
       return !!view;
     },
+    get camera() {
+      return camRef;
+    },
   };
 })();
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+// is a world point inside the on-screen box spanned by some world corners? (for things that
+// float between the camera and the cursor plane, where plane coordinates would be off)
+function screenHit(point, corners) {
+  const cam = Focus.camera;
+  const p = point.clone().project(cam);
+  const pts = corners.map((w) => w.clone().project(cam));
+  const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+  return p.x >= Math.min(...xs) && p.x <= Math.max(...xs) && p.y >= Math.min(...ys) && p.y <= Math.max(...ys);
+}
 const qEuler = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
 const UP = new THREE.Vector3(0, 1, 0);
 

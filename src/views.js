@@ -123,17 +123,17 @@ const BagView = {
   },
 };
 
-// ---------- warning stickers: the sticker sheet fills the screen, no bottle in view ----------
-// WarnView is a sheet-only interactive screen. The player peels each needed warning sticker
-// off the backing paper with the cursor; the sticker is recorded on the bottle off-screen.
-// Peeling means a click-and-drag that lifts the sticker from the sheet.
-const SHEET_U = 0.0, SHEET_V = 0.0, SHEET_R = 0.028;
+// ---------- warning stickers: peel each one off the sheet, then press it onto the bottle ----------
+// The sheet stands on the left, the labeled bottle on the right with its bare back toward you.
+// Click + drag a sticker to peel it; it stays on your fingertip. Move it onto the dashed circle on
+// the bottle and click to press it on.
+const SHEET_R = 0.02;
 const WarnView = {
-  title: 'Peel the warning stickers',
-  steps: ['Check which warnings the label lists', 'Click and drag each needed sticker off the sheet'],
-  keys: [['Mouse', 'point'], ['Click + drag', 'peel'], ['Q', 'step back']],
+  title: 'Warning stickers',
+  steps: ['Check which warnings the label lists', 'Click and drag a needed sticker to peel it off', 'Move it onto the dashed circle on the bottle and click to stick it on'],
+  keys: [['Mouse', 'point'], ['Click + drag', 'peel'], ['Click', 'stick on'], ['Q', 'step back']],
   sens: 0.00028,
-  bounds: { u0: -0.14, u1: 0.14, v0: -0.09, v1: 0.09 },
+  bounds: { u0: -0.17, u1: 0.13, v0: -0.08, v1: 0.075 },
   begin() {
     const h = releaseHand();
     this.vial = h.vial;
@@ -141,78 +141,130 @@ const WarnView = {
     this.done = false;
     this.t = 0;
     this.base = V3(2.45, 1.0425, 1.36);
-    // The bottle sits off-screen for this view; the sheet is what the camera frames.
-    this.vial.group.visible = false;
     W.sticker.visible = false;
-    const center = V3(this.base.x, this.base.y + 0.09, this.base.z - VIAL_R - 0.02);
-    Focus.setPlane(center, V3(-1, 0, 0), V3(0, -1, 0));
-    Focus.cursor.u = 0;
-    Focus.cursor.v = 0;
+    this.center = V3(this.base.x, this.base.y + 0.07, this.base.z - VIAL_R - 0.004);
+    Focus.setPlane(this.center, V3(-1, 0, 0), V3(0, -1, 0));
+    // the bottle stands on the counter to the right, bare back (where stickers go) facing you
+    this.bottleU = 0.075;
+    const bp = Focus.toWorld(this.bottleU, 0, 0);
+    this.vial.group.userData.baseScale = null;
+    scene.attach(this.vial.group);
+    this.vial.group.position.set(bp.x, this.base.y, this.base.z);
+    this.vial.group.quaternion.identity();
+    this.vial.group.scale.setScalar(1);
+    this.vial.group.visible = true;
+    Focus.cursor.u = -0.06;
+    Focus.cursor.v = 0.0;
     this.group = new THREE.Group();
     scene.add(this.group);
-    // Big backing sheet that fills the viewport.
-    const sheetC = Focus.toWorld(SHEET_U, SHEET_V, 0.002);
-    addMesh(this.group, new THREE.PlaneGeometry(0.28, 0.2), new THREE.MeshStandardMaterial({ map: canvasTex(drawStickerSheet()), roughness: 0.7 }), sheetC.x, sheetC.y, sheetC.z, { ry: Math.PI, cast: false });
-    box(this.group, 0.295, 0.215, 0.006, mat('#c9d6e6', { roughness: 0.6 }), sheetC.x, sheetC.y, sheetC.z + 0.004, { cast: false });
-    // Lay the stickers across a 3-wide, 2-tall grid so they are easy to click.
+    const sheetC = Focus.toWorld(-0.085, -0.008, -0.002);
+    addMesh(this.group, new THREE.PlaneGeometry(0.17, 0.13), new THREE.MeshStandardMaterial({ map: canvasTex(drawStickerSheet()), roughness: 0.7 }), sheetC.x, sheetC.y, sheetC.z, { ry: Math.PI, cast: false });
+    box(this.group, 0.18, 0.14, 0.004, mat('#c9d6e6', { roughness: 0.6 }), sheetC.x, sheetC.y, sheetC.z + 0.003, { cast: false });
     const COLS = 3;
     this.stickers = WARNING_IDS.map((id, i) => {
       const col = i % COLS, row = Math.floor(i / COLS);
-      const u = (col - 1) * 0.08;
-      const v = -0.04 + row * 0.08;
-      const p = Focus.toWorld(u, v, 0.004);
+      const u = -0.085 + (col - 1) * 0.05;
+      const v = -0.02 + row * 0.05;
+      const p = Focus.toWorld(u, v, 0.001);
       const m = addMesh(this.group, new THREE.CircleGeometry(SHEET_R, 32), stickerMat(id), p.x, p.y, p.z, { ry: Math.PI, cast: false });
       return { id, u, v, mesh: m, home: p.clone(), busy: false, peeled: false };
     });
+    // dashed target circle where the next sticker goes on the bottle
+    const rc = makeCanvas(128, 128);
+    const rg = rc.getContext('2d');
+    rg.strokeStyle = '#3f7fd0';
+    rg.lineWidth = 9;
+    rg.setLineDash([14, 10]);
+    rg.beginPath();
+    rg.arc(64, 64, 52, 0, Math.PI * 2);
+    rg.stroke();
+    this.ring = addMesh(this.group, new THREE.PlaneGeometry(STICKER_D * 1.25, STICKER_D * 1.25), new THREE.MeshBasicMaterial({ map: canvasTex(rc), transparent: true, depthWrite: false }), 0, 0, 0, { ry: Math.PI, cast: false });
+    this.ring.renderOrder = 5;
     this.hover = null;
     this.drag = null;
+    this.held = null;
     this.peelK = 0;
     Arms.pose(Arms.right, 'point');
     Arms.hide(Arms.left);
+    this.placeRing();
     this.refreshRef();
+  },
+  // where the next sticker goes, in plane coords and world space
+  slotTarget() {
+    const sl = stickerSlot(this.vial.data.stickers.length);
+    const w = this.vial.group.localToWorld(V3(0, sl.y, -(VIAL_R + 0.002)));
+    const d = w.clone().sub(Focus.plane.origin);
+    return { u: d.dot(Focus.plane.u), v: d.dot(Focus.plane.v), w };
+  },
+  placeRing() {
+    const t = this.slotTarget();
+    this.ring.position.copy(t.w).add(V3(0, 0, -0.001));
+    this.ring.visible = !this.done && this.vial.data.stickers.length < this.item.warnings.length;
   },
   refreshRef() {
     const need = this.item.warnings;
     $('focusRef').innerHTML = `<div class="lbl-head">The label says</div>` + need.map((w) => `<div class="lbl-name warn-line ${this.vial.data.stickers.includes(w) ? 'got' : ''}"><span class="sw" style="background:${WARNINGS[w].color}"></span>${WARNINGS[w].text}</div>`).join('');
   },
   camera() {
-    return { pos: V3(2.38, 1.3, 0.94), target: V3(2.38, 1.13, 1.33), fov: 32 };
+    const c = this.center;
+    return { pos: V3(c.x + 0.008, c.y + 0.085, c.z - 0.43), target: V3(c.x + 0.008, c.y + 0.006, c.z), fov: 34 };
   },
   update(dt) {
+    if (!this.t) this.refreshRef(); // the HUD clears the reference panel right after begin()
     this.t += dt;
     const c = Focus.cursor;
     this.hover = null;
-    for (const s of this.stickers) {
-      if (s.busy) continue;
-      const on = Math.hypot(c.u - s.u, c.v - s.v) < SHEET_R + 0.004;
-      if (on) this.hover = s;
-      s.mesh.scale.setScalar(smooth(s.mesh.scale.x, on ? 1.12 : 1, 14, dt));
+    if (!this.held && !this.drag) {
+      for (const s of this.stickers) {
+        if (s.busy || s.peeled) continue;
+        const on = Math.hypot(c.u - s.u, c.v - s.v) < SHEET_R + 0.004;
+        if (on) this.hover = s;
+        s.mesh.scale.setScalar(smooth(s.mesh.scale.x, on ? 1.12 : 1, 14, dt));
+      }
     }
-    // If the player is dragging a peel, lift that sticker toward the cursor.
-    if (this.drag && !this.drag.flying) {
+    if (this.drag) {
+      // peeling: the sticker lifts off the backing as you drag away from it
       const s = this.drag;
       const dx = c.u - s.u, dy = c.v - s.v;
-      const dragDist = Math.hypot(dx, dy);
-      this.peelK = Math.min(1, dragDist / 0.06);
-      const liftK = this.peelK;
-      const toward = Focus.toWorld(c.u, c.v, 0.004 + liftK * 0.03);
-      s.mesh.position.lerpVectors(s.home, toward, Math.min(1, liftK * 1.2));
-      s.mesh.rotation.z = Math.atan2(dy, dx) * liftK * 0.6;
-      s.mesh.scale.setScalar(1 + liftK * 0.25);
+      this.peelK = Math.min(1, Math.hypot(dx, dy) / 0.04);
+      const toward = Focus.toWorld(c.u, c.v, 0.004 + this.peelK * 0.02);
+      s.mesh.position.lerpVectors(s.home, toward, Math.min(1, this.peelK * 1.1));
+      s.mesh.rotation.z = Math.atan2(dy, dx) * this.peelK * 0.5;
       if (this.peelK >= 1) this.completePeel(s);
     }
-    Arms.touch(Arms.right, Focus.toWorld(c.u, c.v, 0.012), -1.2);
-    Focus.setStep(this.drag ? 1 : 0);
+    const tgt = this.slotTarget();
+    const nearSlot = Math.hypot(c.u - tgt.u, c.v - tgt.v) < 0.016;
+    if (this.held && !this.held.flying) {
+      // the peeled sticker rides on your fingertip, shrinking to bottle size
+      const s = this.held;
+      s.mesh.position.lerp(Focus.toWorld(c.u, c.v, 0.008), 1 - Math.exp(-30 * dt));
+      s.mesh.scale.setScalar(smooth(s.mesh.scale.x, STICKER_D / 2 / SHEET_R, 10, dt));
+      s.mesh.rotation.z *= Math.exp(-8 * dt);
+    }
+    this.ring.material.opacity = this.held ? (nearSlot ? 1 : 0.55 + Math.sin(this.t * 6) * 0.35) : 0.35;
+    this.ring.scale.setScalar(this.held && nearSlot ? 1.12 : 1);
+    Arms.touch(Arms.right, Focus.toWorld(c.u, c.v, this.held ? 0.016 : 0.01), -1.2);
+    Focus.setStep(this.held ? 2 : this.drag ? 1 : this.vial.data.stickers.length ? 1 : 0);
     if (this.done) return;
-    if (this.drag) Focus.hint('Peel it off...');
+    if (this.held) Focus.hint(nearSlot ? 'Click to press it on' : `Bring the ${WARNINGS[this.held.id].text} sticker to the dashed circle on the bottle`);
+    else if (this.drag) Focus.hint('Peel it off...');
     else Focus.hint(this.hover ? `${WARNINGS[this.hover.id].text}: click and drag to peel` : 'Click a sticker and drag to peel it off');
   },
   onDown(btn) {
     if (btn !== 0 || this.done) return;
+    const c = Focus.cursor;
+    if (this.held) {
+      const tgt = this.slotTarget();
+      if (Math.hypot(c.u - tgt.u, c.v - tgt.v) < 0.016) this.apply(this.held);
+      else {
+        Sound.sfx.untick();
+        Focus.hint('Put it on the dashed circle on the bottle');
+      }
+      return;
+    }
     const s = this.hover;
     if (!s) return;
-    const st = this.vial.data.stickers;
-    if (st.includes(s.id)) {
+    if (this.vial.data.stickers.includes(s.id)) {
       Sound.sfx.untick();
       Focus.hint('That warning is already on the bottle');
       return;
@@ -231,49 +283,66 @@ const WarnView = {
     Sound.sfx.pop();
   },
   onUp(btn) {
-    if (btn !== 0 || !this.drag || this.drag.flying) return;
-    // Partial peel: snap the sticker back to its home position on the sheet.
+    if (btn !== 0 || !this.drag) return;
+    // let go before it came off: it settles back onto the sheet
     const s = this.drag;
     this.drag = null;
     const start = s.mesh.position.clone();
-    const back = s.home.clone();
     tween(0.22, (k) => {
-      s.mesh.position.lerpVectors(start, back, k);
+      s.mesh.position.lerpVectors(start, s.home, k);
       s.mesh.rotation.z *= 1 - k;
-      s.mesh.scale.setScalar(1 + (1 - k) * 0.15);
-    }, () => {
-      s.busy = false;
-    }, easeOut);
+    }, () => (s.busy = false), easeOut);
   },
   completePeel(s) {
-    if (s.flying) return;
-    s.flying = true;
     this.drag = null;
+    s.peeled = true;
+    this.held = s;
     Sound.sfx.paper();
+  },
+  apply(s) {
+    s.flying = true;
+    const tgt = this.slotTarget();
     const start = s.mesh.position.clone();
-    const away = Focus.toWorld(s.u * 1.6 + 0.08, s.v * 1.6 - 0.1, 0.09);
-    tween(0.4, (k) => {
-      s.mesh.position.lerpVectors(start, away, k);
-      s.mesh.rotation.z += 0.08;
-      s.mesh.scale.setScalar(Math.max(0.001, 1.25 * (1 - k)));
+    const q0 = s.mesh.quaternion.clone();
+    const sc0 = s.mesh.scale.x;
+    Arms.pose(Arms.right, 'open');
+    tween(0.18, (k) => {
+      s.mesh.position.lerpVectors(start, tgt.w, k);
+      s.mesh.scale.setScalar(lerp(sc0, STICKER_D / 2 / SHEET_R, k));
+      s.mesh.quaternion.copy(q0);
     }, () => {
       this.group.remove(s.mesh);
-      s.peeled = true;
       addBottleSticker(this.vial, s.id);
+      Sound.sfx.paper();
+      Sound.sfx.place();
+      this.held = null;
+      Arms.pose(Arms.right, 'point');
+      burstAt(tgt.w.clone().add(V3(0, 0.01, -0.02)), 'sparkle', 2, 0.01);
       this.refreshRef();
       if (this.item.warnings.every((w) => this.vial.data.stickers.includes(w))) this.finish();
-    }, easeIn);
+      else this.placeRing();
+    }, easeOut);
   },
   finish() {
     this.done = true;
+    this.ring.visible = false;
     this.item.stickersDone = true;
     Sound.sfx.sparkle();
-    Focus.setStep(2);
+    Focus.setStep(3);
     Focus.hint('All the right warnings ♡');
-    setTimeoutGame(0.7, () => Focus.exit('ok'));
+    setTimeoutGame(0.8, () => Focus.exit('ok'));
   },
   cancel() {
     if (this.done) return;
+    // a sticker on your finger goes back on the sheet
+    if (this.held) {
+      const s = this.held;
+      s.peeled = false;
+      s.busy = false;
+      s.mesh.scale.setScalar(1);
+      s.mesh.position.copy(s.home);
+      this.held = null;
+    }
     Focus.exit('cancel');
   },
   end() {
@@ -424,8 +493,10 @@ const PourView = {
     } else if (this.stage === 'transfer') {
       this.lift = Math.min(1, this.lift + dt / 0.35);
       this.cylK = smooth(this.cylK, this.cylT, 8, dt);
-      this.tilt = smooth(this.tilt, -0.6, 9, dt);
-      this.placeStock(dt);
+      // the stock bottle is set down upright where the cylinder stood, so it isn't left floating
+      const sg = this.stock.group;
+      sg.position.lerp(V3(-6.6, 0.925, 0.62), 1 - Math.exp(-10 * dt));
+      sg.quaternion.slerp(new THREE.Quaternion(), 1 - Math.exp(-10 * dt));
       const b = this.placeCyl();
       const flowing = this.lift >= 1 && b < -1.35 && this.ml > 0;
       if (flowing) {
@@ -446,8 +517,10 @@ const PourView = {
         this.stream.position.copy(rim);
         this.stream.scale.y = Math.max(0.01, rim.y - (W.liqSpot.y + 0.06));
       }
-      Arms.reach(Arms.right, W.cyl.group.localToWorld(V3(0, 0.1, 0.03)), 0.05, -1.3);
-      Arms.reach(Arms.left, this.bottle.group.localToWorld(V3(0, 0.05, VIAL_R + 0.014)), 0.05, 1.45);
+      // The cylinder swings in from the left side of the view and the bottle sits on the right,
+      // so the left hand tips the cylinder and the right hand steadies the bottle: no crossing.
+      Arms.reach(Arms.left, W.cyl.group.localToWorld(V3(0, 0.055, -0.03)), 0.05, 1.3, V3(-0.42, -0.5, 0.05));
+      Arms.reach(Arms.right, this.bottle.group.localToWorld(V3(0, 0.05, -(VIAL_R + 0.014))), 0.05, -1.45);
       Focus.setStep(2);
       Focus.hint(this.ml <= 0.05 ? 'All in!' : c.down ? 'Keep tipping...' : 'Hold the mouse and drag right');
       if (this.ml <= 0.05 && !this.done) this.finish();
@@ -605,173 +678,255 @@ const PhoneView = {
   },
 };
 
-// ---------- will-call pickup: card reader + rip-off receipt ----------
-// Opens when the player holds a pre-made pickup bag and talks to the customer. The player
-// taps the card reader, then drags across the perforation to tear off the receipt. The
-// bag then flies to the customer and the order completes.
+// ---------- will-call pickup: card reader + tear-off receipt ----------
+// The reader lies on the counter facing you. Press its green OK key to send the total, the
+// customer taps their card, then the receipt prints out of the top. The view glides in on the
+// reader and you grab the receipt and drag it sideways across the cutter to tear it off.
+const RECEIPT_TILT = 1.05;
 const PickupView = {
-  title: 'Ring up the pickup',
-  steps: ['Click the card reader to take payment', 'Click and drag across the receipt to tear it off'],
-  keys: [['Mouse', 'point'], ['Click', 'tap / tear'], ['Q', 'step back']],
-  sens: 0.00026,
-  bounds: { u0: -0.18, u1: 0.18, v0: -0.11, v1: 0.11 },
+  title: 'Ring up the pick-up',
+  steps: ['Press the green OK key to send the total', 'Wait for the card tap', 'Grab the receipt and drag it sideways to tear it off'],
+  keys: [['Mouse', 'point'], ['Click', 'press / grab'], ['Hold + drag sideways', 'tear'], ['Q', 'step back']],
+  sens: 0.00022,
+  bounds: { u0: -0.13, u1: 0.13, v0: -0.16, v1: 0.1 },
   begin() {
     const h = releaseHand();
     this.heldBag = h;
     this.order = G.order;
     this.customer = G.customer;
-    this.stage = 'reader'; // 'reader' -> 'approving' -> 'receipt' -> 'ripping' -> 'done'
+    this.stage = 'key';
     this.rip = 0;
     this.t = 0;
+    this.drag = null;
+    this.printK = 0;
+    this.done = false;
     this.base = V3(-0.1, 1.042, 1.5);
-    // Park the bag on the counter next to the reader until the receipt is torn off.
     if (h && h.bag && h.bag.group) {
-      scene.attach(h.bag.group);
-      h.bag.group.userData.baseScale = null;
-      h.bag.group.position.set(this.base.x - 0.26, this.base.y, this.base.z);
-      h.bag.group.rotation.set(0, Math.PI, 0);
+      const bg = h.bag.group;
+      scene.attach(bg);
+      bg.userData.baseScale = null;
+      bg.position.set(this.base.x - 0.34, this.base.y, this.base.z + 0.14);
+      bg.rotation.set(0, Math.PI, 0);
+      bg.scale.setScalar(1);
     }
-    // The card reader itself.
-    this.reader = new THREE.Group();
-    this.reader.position.set(this.base.x + 0.04, this.base.y + 0.01, this.base.z);
-    scene.add(this.reader);
-    const body = rbox(this.reader, 0.12, 0.028, 0.18, 0.008, mat('#2d313a', { roughness: 0.6 }), 0, 0.014, 0);
-    body.castShadow = true;
-    rbox(this.reader, 0.1, 0.004, 0.075, 0.004, mat('#5fae6f', { roughness: 0.4 }), 0, 0.03, -0.045);
-    // Reader screen texture — rotated 180° in UV to read naturally from the camera's
-    // top-down angle, same as the receipt below.
-    const screenC = makeCanvas(320, 180);
+    // reader built facing the player: local +z points back toward you
+    const r = (this.reader = new THREE.Group());
+    r.position.set(this.base.x + 0.02, this.base.y, this.base.z);
+    r.rotation.y = Math.PI;
+    scene.add(r);
+    rbox(r, 0.086, 0.022, 0.15, 0.008, mat('#2d313a', { roughness: 0.6 }), 0, 0.011, 0).castShadow = true;
+    const screenC = makeCanvas(320, 224);
     this.screenCtx = screenC.getContext('2d');
     this.screenTex = canvasTex(screenC);
-    this.screenTex.center.set(0.5, 0.5);
-    this.screenTex.rotation = Math.PI;
-    const screen = addMesh(this.reader, new THREE.PlaneGeometry(0.098, 0.06), new THREE.MeshStandardMaterial({ map: this.screenTex, emissive: '#2d6b5a', emissiveIntensity: 0.7, roughness: 0.3 }), 0, 0.03, 0.03, { rx: -Math.PI / 2, cast: false });
-    this.screen = screen;
-    this.drawScreen('TAP TO PAY');
-    // Keypad dots (decorative).
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
-      const key = rbox(this.reader, 0.018, 0.005, 0.012, 0.002, mat('#e2e5ec', { roughness: 0.6 }), (c - 1) * 0.024, 0.032, 0.056 + r * 0.016, { cast: false });
-      key.castShadow = false;
-    }
-    // Receipt: starts hidden, slides out when approved. The texture is rotated 180° in UV
-    // space so the printed side reads naturally from the camera's top-down angle.
+    addMesh(r, new THREE.PlaneGeometry(0.068, 0.048), new THREE.MeshStandardMaterial({ map: this.screenTex, emissive: '#ffffff', emissiveMap: this.screenTex, emissiveIntensity: 0.55, roughness: 0.3 }), 0, 0.0225, -0.032, { rx: -Math.PI / 2, cast: false });
+    this.drawScreen('READY', `$8.00 · ${this.order.patient}`);
+    const keyM = mat('#e2e5ec', { roughness: 0.6 });
+    for (let row = 0; row < 3; row++)
+      for (let col = 0; col < 3; col++) rbox(r, 0.018, 0.004, 0.011, 0.002, keyM, (col - 1) * 0.024, 0.0235, 0.012 + row * 0.015, { cast: false });
+    rbox(r, 0.018, 0.004, 0.011, 0.002, mat('#e0766b', { roughness: 0.5 }), -0.024, 0.0235, 0.058, { cast: false });
+    rbox(r, 0.018, 0.004, 0.011, 0.002, keyM, 0, 0.0235, 0.058, { cast: false });
+    this.okKey = rbox(r, 0.018, 0.005, 0.011, 0.002, mat('#5fbf74', { roughness: 0.45 }), 0.024, 0.024, 0.058, { cast: false });
+    // printer slot at the far end, with a little serrated cutter
+    box(r, 0.07, 0.006, 0.006, mat('#1a1d22', { roughness: 0.8 }), 0, 0.024, -0.072, { cast: false });
+    box(r, 0.066, 0.002, 0.003, mat('#c9ccd1', { metalness: 0.8, roughness: 0.3 }), 0, 0.0275, -0.0745, { cast: false });
+    // the receipt curls up out of the slot, standing at an angle like real printer paper
+    this.pivot = new THREE.Group();
+    this.pivot.position.set(0, 0.026, -0.075);
+    this.pivot.rotation.x = RECEIPT_TILT;
+    r.add(this.pivot);
     const recT = canvasTex(drawPickupReceipt(this.order));
-    recT.center.set(0.5, 0.5);
-    recT.rotation = Math.PI;
-    this.receipt = addMesh(this.reader, new THREE.PlaneGeometry(0.1, 0.16), new THREE.MeshStandardMaterial({ map: recT, roughness: 0.85, side: THREE.DoubleSide }), 0, 0.033, -0.14, { rx: -Math.PI / 2, cast: false });
+    this.receipt = addMesh(this.pivot, new THREE.PlaneGeometry(0.058, 0.102), new THREE.MeshStandardMaterial({ map: recT, roughness: 0.85, side: THREE.DoubleSide }), 0, 0, 0, { rx: -Math.PI / 2, cast: false });
     this.receipt.visible = false;
-    this.receipt.castShadow = false;
-    Focus.setPlane(this.base.clone().add(V3(0, 0.1, 0)), V3(-1, 0, 0), V3(0, 0, -1));
-    Focus.cursor.u = 0.0;
-    Focus.cursor.v = -0.02;
+    // the customer's card
+    this.card = new THREE.Group();
+    rbox(this.card, 0.054, 0.002, 0.085, 0.004, mat('#5b7fd0', { roughness: 0.35 }), 0, 0, 0, { cast: false });
+    box(this.card, 0.012, 0.0024, 0.01, mat('#e9c46a', { metalness: 0.6, roughness: 0.3 }), 0.012, 0, -0.022, { cast: false });
+    this.card.visible = false;
+    scene.add(this.card);
+    r.updateMatrixWorld(true);
+    Focus.setPlane(r.localToWorld(V3(0, 0.024, 0)), V3(-1, 0, 0), V3(0, 0, -1));
+    Focus.cursor.u = 0.07;
+    Focus.cursor.v = 0.04;
     Arms.pose(Arms.right, 'point');
     Arms.hide(Arms.left);
   },
-  drawScreen(text, approved) {
+  drawScreen(text, sub, approved) {
     const g = this.screenCtx;
-    g.fillStyle = approved ? '#2f8c6a' : '#121b26';
-    g.fillRect(0, 0, 320, 180);
-    g.fillStyle = approved ? '#fbfaf6' : '#9ad6c6';
-    g.font = `800 42px ${FONT}`;
+    g.fillStyle = approved ? '#2f8c6a' : '#132030';
+    g.fillRect(0, 0, 320, 224);
     g.textAlign = 'center';
-    g.fillText(text, 160, 108);
-    if (approved) {
-      g.strokeStyle = '#fbfaf6';
-      g.lineWidth = 6;
-      g.beginPath();
-      g.moveTo(110, 140);
-      g.lineTo(140, 164);
-      g.lineTo(206, 108);
-      g.stroke();
+    g.fillStyle = approved ? '#fbfaf6' : '#9ad6c6';
+    g.font = `900 46px ${FONT}`;
+    g.fillText(text, 160, 100);
+    if (sub) {
+      g.font = `700 24px ${FONT}`;
+      g.fillStyle = approved ? '#e6f6ee' : '#d6e6f2';
+      g.fillText(sub, 160, 160);
     }
     this.screenTex.needsUpdate = true;
   },
+  // plane coords of a point given in reader-local space
+  uvLocal(x, y, z) {
+    const w = this.reader.localToWorld(V3(x, y, z)).sub(Focus.plane.origin);
+    return { u: w.dot(Focus.plane.u), v: w.dot(Focus.plane.v) };
+  },
   camera() {
     const b = this.base;
-    return { pos: V3(b.x - 0.08, b.y + 0.68, b.z - 0.5), target: V3(b.x, b.y + 0.05, b.z), fov: 42 };
+    return { pos: V3(b.x - 0.07, b.y + 0.4, b.z - 0.3), target: V3(b.x - 0.06, b.y + 0.01, b.z + 0.03), fov: 42 };
+  },
+  closeCam() {
+    const r = this.reader.localToWorld(V3(0, 0.07, -0.1));
+    return { pos: V3(r.x + 0.01, r.y + 0.1, r.z - 0.3), target: V3(r.x, r.y - 0.005, r.z), fov: 40 };
+  },
+  // screen-space test: is the cursor over the receipt? (the receipt stands at an angle, so
+  // compare where both appear on screen rather than in the counter plane)
+  ndc(w) {
+    const p = w.clone().project(camera);
+    return { x: p.x, y: p.y };
+  },
+  overOk() {
+    const k = this.uvLocal(0.024, 0.024, 0.058);
+    const c = Focus.cursor;
+    return Math.abs(c.u - k.u) < 0.014 && Math.abs(c.v - k.v) < 0.011;
+  },
+  overReceipt() {
+    if (this.printK < 1) return false;
+    const c = this.ndc(Focus.toWorld(Focus.cursor.u, Focus.cursor.v, 0));
+    const pts = [[-0.034, -0.056], [0.034, -0.056], [-0.034, 0.056], [0.034, 0.056]].map(([x, y]) => this.ndc(this.receipt.localToWorld(V3(x, y, 0))));
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    return c.x > Math.min(...xs) && c.x < Math.max(...xs) && c.y > Math.min(...ys) && c.y < Math.max(...ys);
   },
   update(dt) {
     this.t += dt;
     const c = Focus.cursor;
-    Arms.touch(Arms.right, Focus.toWorld(c.u, c.v, 0.02), -1.2);
-    if (this.stage === 'reader') {
-      const over = Math.hypot(c.u - 0.06, c.v + 0.01) < 0.05;
+    if (this.stage === 'key') {
+      const over = this.overOk();
+      Arms.touch(Arms.right, Focus.toWorld(c.u, c.v, over ? 0.004 : 0.012), -1.2);
       Focus.setStep(0);
-      Focus.hint(over ? 'Click the reader — card is already tapped' : 'Point at the card reader to ring up the payment');
-    } else if (this.stage === 'approving') {
-      // brief delay while the "approved" state displays, then the receipt rolls out
-      if (this.t > this.approveT + 0.9) {
-        this.stage = 'receipt';
-        this.receipt.visible = true;
-        this.receipt.position.z = -0.065;
-        this.ripStart = this.t;
-        Sound.sfx.paper();
-      }
-      Focus.hint('Approved ✓ · receipt printing...');
-    } else if (this.stage === 'receipt' || this.stage === 'ripping') {
-      // Slide the receipt out. Receipt center sits at reader-local z=-0.14 fully extended.
-      const extend = Math.min(1, (this.t - this.ripStart) / 0.8);
-      this.receipt.position.z = -0.065 + extend * -0.09;
-      if (this.stage === 'receipt' && extend >= 1) this.stage = 'ripping';
+      Focus.hint(over ? 'Click to press OK' : 'Point at the green OK key on the reader');
+    } else if (this.stage === 'tap') {
+      Arms.touch(Arms.right, this.reader.localToWorld(V3(0.07, 0.03, 0.07)), -1.2);
       Focus.setStep(1);
-      if (this.stage === 'ripping') {
-        if (this.drag) {
-          this.rip = Math.max(this.rip, Math.min(1, (c.u - this.drag.u0) / 0.14));
-          this.receipt.rotation.set(-Math.PI / 2, 0, this.rip * -0.25);
-          this.receipt.position.y = 0.033 + this.rip * 0.015;
-          if (this.rip >= 0.95) this.finishRip();
-        }
-        Focus.hint(this.drag ? 'Tear across to the right...' : 'Click on the receipt, then drag right to tear it off');
-      } else {
-        Focus.hint('Receipt is printing...');
+      Focus.hint(`${this.customer.name} is tapping their card...`);
+    } else if (this.stage === 'print') {
+      this.printK = Math.min(1, this.printK + dt / 1.1);
+      this.receipt.visible = true;
+      this.receipt.scale.y = Math.max(0.001, this.printK);
+      this.receipt.position.z = -0.051 * this.printK;
+      Arms.touch(Arms.right, this.reader.localToWorld(V3(0.07, 0.03, 0.07)), -1.2);
+      Focus.setStep(2);
+      Focus.hint('Approved ✓ Printing the receipt...');
+      if (this.printK >= 1) {
+        this.stage = 'tear';
+        Arms.pose(Arms.right, 'pinch');
       }
+    } else if (this.stage === 'tear') {
+      const over = this.overReceipt();
+      if (this.drag) {
+        const du = c.u - this.drag.u0;
+        if (!this.drag.dir && Math.abs(du) > 0.004) this.drag.dir = Math.sign(du);
+        const dir = this.drag.dir || 1;
+        this.rip = clamp((du * dir) / 0.05, 0, 1);
+        this.pivot.rotation.set(RECEIPT_TILT + this.rip * 0.2, -dir * this.rip * 0.5, 0);
+        if (this.rip >= 1) this.finishRip(dir);
+      }
+      // pinch the free end of the receipt
+      const tip = this.pivot.localToWorld(V3(0.02, 0.004, -0.09));
+      const target = this.drag ? tip : Focus.toWorld(c.u, c.v, 0.03);
+      Arms.reach(Arms.right, target, 0.06, -1.0);
+      Focus.setStep(2);
+      if (!this.done) Focus.hint(this.drag ? 'Tear it across the cutter...' : over ? 'Hold the mouse on the receipt and drag sideways' : 'Grab the end of the receipt');
     }
   },
   onDown(btn) {
-    if (btn !== 0) return;
+    if (btn !== 0 || this.done) return;
     const c = Focus.cursor;
-    if (this.stage === 'reader') {
-      const over = Math.hypot(c.u - 0.06, c.v + 0.01) < 0.05;
-      if (!over) return;
-      this.stage = 'approving';
-      this.approveT = this.t;
-      this.drawScreen('APPROVED', true);
+    if (this.stage === 'key') {
+      if (!this.overOk()) return;
+      this.stage = 'tap';
       Sound.sfx.beep();
-      setTimeoutGame(0.3, () => Sound.sfx.coin());
-    } else if (this.stage === 'ripping') {
-      // Start the rip if the cursor is on the receipt (left half).
-      if (c.u < 0 && c.v < 0.05) this.drag = { u0: c.u };
+      const k = this.okKey;
+      tween(0.18, (t) => (k.position.y = 0.024 - Math.sin(t * Math.PI) * 0.003), null, linear);
+      this.drawScreen('TAP CARD', '$8.00');
+      this.tapCard();
+    } else if (this.stage === 'tear' && this.overReceipt()) {
+      this.drag = { u0: c.u, dir: 0 };
+      Sound.sfx.paper();
     }
+  },
+  // the customer reaches over and taps their card on the reader
+  tapCard() {
+    const c = this.customer;
+    const card = this.card;
+    const hp = new THREE.Vector3();
+    c.model.handR.getWorldPosition(hp);
+    c.holding = true;
+    const over = this.reader.localToWorld(V3(0, 0.07, -0.032));
+    const tap = this.reader.localToWorld(V3(0, 0.032, -0.032));
+    card.position.copy(hp);
+    card.visible = true;
+    const p0 = hp.clone();
+    tween(0.8, (k) => {
+      card.position.lerpVectors(p0, over, k);
+      card.position.y += Math.sin(k * Math.PI) * 0.08;
+      card.rotation.set(0, Math.PI + k * 0.2, 0);
+    }, () => {
+      tween(0.25, (k) => card.position.lerpVectors(over, tap, Math.sin(k * Math.PI)), () => {
+        Sound.sfx.beep();
+        setTimeoutGame(0.25, () => Sound.sfx.coin());
+        this.drawScreen('APPROVED', '✓ Thank you', true);
+        tween(0.7, (k) => card.position.lerpVectors(over, p0, k), () => {
+          card.visible = false;
+          c.holding = false;
+        }, easeInOut);
+        setTimeoutGame(0.5, () => {
+          if (this.stage !== 'tap') return;
+          this.stage = 'print';
+          Sound.sfx.printer(1.1);
+          Focus.moveCam(this.closeCam(), 0.6);
+        });
+      }, linear);
+    }, easeInOut);
   },
   onUp(btn) {
-    if (btn !== 0) return;
-    if (this.drag && this.rip < 0.95) {
-      // Not torn enough: reset for another try.
-      this.drag = null;
-      this.rip = 0;
-      this.receipt.rotation.set(-Math.PI / 2, 0, 0);
-      this.receipt.position.y = 0.033;
-    } else if (this.drag) {
-      this.drag = null;
-    }
+    if (btn !== 0 || !this.drag || this.done) return;
+    // not torn yet: the receipt springs back into place
+    this.drag = null;
+    const ry = this.pivot.rotation.y, rx = this.pivot.rotation.x;
+    this.rip = 0;
+    tween(0.2, (k) => {
+      this.pivot.rotation.y = ry * (1 - k);
+      this.pivot.rotation.x = lerp(rx, RECEIPT_TILT, k);
+    }, null, easeOut);
   },
-  finishRip() {
-    if (this.stage === 'done') return;
-    this.stage = 'done';
+  finishRip(dir) {
+    if (this.done) return;
+    this.done = true;
+    this.drag = null;
+    Sound.sfx.tape();
     Sound.sfx.paper();
-    Focus.setStep(2);
+    // the torn receipt drops onto the bag
+    const rec = this.receipt;
+    scene.attach(rec);
+    const from = rec.position.clone();
+    const to = this.heldBag.bag.group.localToWorld(V3(0.0, 0.17, -0.05));
+    tween(0.45, (k) => {
+      rec.position.lerpVectors(from, to, k);
+      rec.position.y += Math.sin(k * Math.PI) * 0.05;
+      rec.rotation.z += dir * 0.03;
+    }, () => rec.visible = false, easeInOut);
+    Focus.setStep(3);
     Focus.hint('Receipt torn off ♡');
-    setTimeoutGame(0.6, () => Focus.exit('ok'));
+    setTimeoutGame(0.7, () => Focus.exit('ok'));
   },
   cancel() {
-    if (this.stage === 'done') return;
+    if (this.stage !== 'key') return;
     Focus.exit('cancel');
   },
   end(result) {
-    scene.remove(this.reader);
-    if (result !== 'ok' && this.heldBag) {
-      holdItem({ type: 'pickup', bag: this.heldBag.bag, obj: this.heldBag.bag.group });
-    }
+    scene.remove(this.reader, this.card);
+    if (this.receipt.parent === scene) scene.remove(this.receipt);
+    if (result !== 'ok' && this.heldBag) holdItem({ type: 'pickup', bag: this.heldBag.bag, obj: this.heldBag.bag.group });
   },
   after(result) {
     if (result === 'ok') handPickupBagToCustomer(this.heldBag.bag, this.customer, this.order);

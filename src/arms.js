@@ -161,8 +161,9 @@ const Arms = (() => {
     arm.wrist.rotation.x = bend;
   }
   // Reach for a world point: the forearm comes from below the camera, the palm lands on the point.
-  function reach(arm, gripPos, dist = 0.06, roll = 0) {
-    const sh = shoulder(arm.side);
+  // `from` optionally overrides the shoulder (camera-space point) the forearm comes from.
+  function reach(arm, gripPos, dist = 0.06, roll = 0, from = null) {
+    const sh = from ? camRef.localToWorld(from.clone()) : shoulder(arm.side);
     const dir = gripPos.clone().sub(sh).normalize();
     const wristPos = gripPos.clone().addScaledVector(dir, -dist);
     place(arm, wristPos, dir, new THREE.Vector3(0, 1, 0), roll);

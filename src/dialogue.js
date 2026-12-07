@@ -72,6 +72,7 @@ const LINES = {
   shipment: ['Ooh, a delivery! Like presents.', 'Busy day, huh?'],
   fluAsk: ['Oh, and could I get a flu shot today?', 'Also, I\'d like my flu shot while I\'m here.', 'Oh! Is it flu shot season? I\'ll take one.'],
   fluOnly: ['Hi! Could I get a flu shot, please?', 'Hello! I\'m here for my flu shot. I\'m a little nervous.', 'Hi! The poster says flu shots today?', 'Hey! Time for my yearly flu shot.'],
+  fluWalk: ['Over there? Okay!', 'The comfy chair? Lovely.', 'Lead the way!'],
   fluSwab: ['That\'s cold!', 'Ooh, chilly.'],
   fluOuch: ['Eep!', 'Ouch... oh!', 'Ooh!'],
   fluAfter: ['That wasn\'t bad at all!', 'I barely felt that. You\'re good at this.', 'All done? Wow, that was quick!', 'Brave me! Thank you.'],

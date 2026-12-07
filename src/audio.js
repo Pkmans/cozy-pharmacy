@@ -746,50 +746,81 @@ const Sound = (() => {
     },
   };
 
-  // ---------- animal-style babble: one short blip per letter, pitched by the speaker's voice ----------
-  const VOWELS = 'aeiouy';
-  function babble(text, voice = {}, speed = 26) {
-    if (!ctx) return 0;
+  // ---------- animal-style babble ("animalese"): one quick, sung vowel per letter ----------
+  // Each letter is a short buzzy blip (sawtooth) shaped by two vowel formant filters, so it
+  // sounds like a tiny sped-up voice. Consonants are shorter, with a little breath of noise.
+  const FORMANTS = { a: [800, 1250], e: [520, 1900], i: [330, 2300], o: [520, 900], u: [360, 820], y: [330, 2200] };
+  const VOWEL_OF = 'aeeiiouuy';
+  function babbleInto(ac, dest, t0, text, voice = {}, speed = 26) {
     const base = voice.pitch || 300;
-    const wave = voice.wave || 'triangle';
-    const t0 = now() + 0.03;
     const chars = [...text.toLowerCase()].slice(0, 90);
-    let i = 0;
     const end = text.trim().slice(-1);
-    for (const ch of chars) {
+    let i = 0;
+    for (let n = 0; n < chars.length; n++) {
+      const ch = chars[n];
       const t = t0 + i / speed;
       i++;
       if (!/[a-z0-9]/.test(ch)) continue;
-      const vowel = VOWELS.includes(ch);
       const code = ch.charCodeAt(0);
-      const rise = end === '?' && i > chars.length - 6 ? 1.18 : end === '!' && i > chars.length - 6 ? 1.08 : 1;
-      const f = base * (1 + (((code * 7) % 9) - 4) * 0.035) * (vowel ? 1 : 1.12) * rise;
-      const o = ctx.createOscillator();
-      o.type = wave;
-      o.frequency.setValueAtTime(f, t);
-      o.frequency.exponentialRampToValueAtTime(f * (vowel ? 0.94 : 1.05), t + 0.05);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = vowel ? 900 + ((code * 37) % 700) : 1700 + ((code * 53) % 900);
-      bp.Q.value = 1.1;
-      const g = ctx.createGain();
-      const len = vowel ? 0.062 : 0.04;
+      const vowel = 'aeiouy'.includes(ch);
+      // consonants borrow the mouth shape of the next vowel, like real speech
+      let vk = ch;
+      if (!vowel) {
+        const nx = chars.slice(n + 1).find((c) => 'aeiouy'.includes(c));
+        vk = nx || VOWEL_OF[code % VOWEL_OF.length];
+      }
+      const [f1, f2] = FORMANTS[vk] || FORMANTS.a;
+      const tail = chars.length - n < 6;
+      const rise = end === '?' && tail ? 1.2 : end === '!' && tail ? 1.1 : 1;
+      const f = base * (1 + (((code * 7) % 9) - 4) * 0.045) * rise;
+      const len = vowel ? 0.075 : 0.05;
+      const o = ac.createOscillator();
+      o.type = voice.wave === 'square' ? 'square' : 'sawtooth';
+      o.frequency.setValueAtTime(f * 1.06, t);
+      o.frequency.exponentialRampToValueAtTime(f * (vowel ? 0.92 : 1.0), t + len);
+      const g = ac.createGain();
+      const peak = vowel ? 0.2 : 0.13;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vowel ? 0.075 : 0.05, t + 0.006);
+      g.gain.linearRampToValueAtTime(peak, t + 0.008);
+      g.gain.setValueAtTime(peak, t + len * 0.5);
       g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(bp);
-      bp.connect(g);
-      g.connect(sfxBus);
+      for (const [ff, q, lvl] of [[f1, 6, 1], [f2, 8, 0.55]]) {
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = ff;
+        bp.Q.value = q;
+        const lg = ac.createGain();
+        lg.gain.value = lvl * 2.4;
+        o.connect(bp);
+        bp.connect(lg);
+        lg.connect(g);
+      }
+      // a little of the dry voice keeps the pitch clear
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1400;
+      const dry = ac.createGain();
+      dry.gain.value = 0.35;
+      o.connect(lp);
+      lp.connect(dry);
+      dry.connect(g);
+      g.connect(dest);
       o.start(t);
-      o.stop(t + len + 0.02);
+      o.stop(t + len + 0.03);
     }
     return chars.length / speed;
+  }
+  function babble(text, voice = {}, speed = 26) {
+    if (!ctx) return 0;
+    if (ctx.state === 'suspended') ctx.resume();
+    return babbleInto(ctx, sfxBus, now() + 0.03, text, voice, speed);
   }
 
   return {
     init,
     sfx,
     babble,
+    babbleInto,
     get started() {
       return !!ctx;
     },

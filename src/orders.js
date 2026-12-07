@@ -149,7 +149,7 @@ function itemStage(it) {
 function nextHint(o) {
   if (!o) return '';
   if (o.pickup) {
-    if (!o.pickup.fetched) return `Grab ${o.patient}'s ready bag from the Pick-up wall`;
+    if (!o.pickup.fetched) return `Find ${o.patient}'s bag on the Pick-up wall · bags are filed by last name`;
     const h = G.hand;
     if (h && h.type === 'pickup' && h.bag === o.pickup) return `Talk to ${o.patient} to ring up the card and tear the receipt`;
     return `Pick the bag back up for ${o.patient}`;
@@ -164,7 +164,12 @@ function nextHint(o) {
   const it = holding || o.items.find((x) => !itemDone(x));
   if (!it) return `All set! Talk to ${o.patient} to bag it up`;
   const n = itemName(it);
-  if (it.kind === 'flu') return it.obj ? `Talk to ${o.patient} to give the flu shot` : 'Get a flu shot from the vaccine fridge (right wall)';
+  if (it.kind === 'flu') {
+    const c = G.customer;
+    if (c && (c.state === 'wait')) return `Show ${o.patient} to the flu shot chair (talk to them)`;
+    if (c && c.state !== 'flu') return `${o.patient} is walking to the flu shot chair`;
+    return it.obj ? `Give ${o.patient} the flu shot at the chair` : 'Take a flu vaccine from the little fridge next to the chair';
+  }
   const solo = o.items.filter((x) => x.kind !== 'flu').length === 1;
   switch (itemStage(it)) {
     case 'fetch':
@@ -176,7 +181,11 @@ function nextHint(o) {
     case 'stickers':
       return `Add warning stickers at the printer`;
     case 'labeled':
-      if (it.kind === 'pill') return G.stationVial === it.bottle ? `Get ${n} from the shelves and count ${it.qty}` : `Set the ${n} bottle on the counting station`;
+      if (it.kind === 'pill') {
+        const stockHere = G.stationStock && G.stationStock.med === it.med;
+        if (G.stationVial === it.bottle) return stockHere ? `Count ${it.qty} ${n} on the tray` : `Get ${n} from the shelves and count ${it.qty}`;
+        return stockHere ? `Set the ${n} bottle on the counting station to count` : `Set the ${n} bottle on the counting station (and its stock bottle, in any order)`;
+      }
       return G.liquidBottle === it.bottle ? `Take ${n} from the syrup shelf and pour ${it.ml} mL` : `Set the ${n} bottle on the measuring mat`;
     case 'filled':
       return `Cap the ${n} bottle`;
