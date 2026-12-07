@@ -616,8 +616,6 @@ function buildWorld(scene) {
   col(6.25, 7, -5.2, -4.2);
   hitbox(scene, 0.3, 1.5, 0.9, 6.26, 1.05, -4.7, 'fridge');
   W.fridgeSpot = new THREE.Vector3(6.3, 1.1, -4.7);
-  const fluSign = new THREE.MeshStandardMaterial({ map: canvasTex(drawCategory('Flu shots', '#5a74c8')), roughness: 0.6 });
-  addMesh(scene, new THREE.PlaneGeometry(0.46, 0.086), fluSign, 6.255, 1.58, -4.7, { ry: -Math.PI / 2, cast: false });
   // verification desk
   rbox(scene, 0.7, 0.05, 1.7, 0.02, oak, 6.62, 0.9, -2.75);
   rbox(scene, 0.62, 0.86, 1.6, 0.02, mat('#c6daf0', { roughness: 0.6 }), 6.65, 0.43, -2.75);
@@ -719,13 +717,13 @@ function buildWorld(scene) {
   col(6.45, 7, -1.4, 0.7);
   makePlant(scene, 6.4, 0, -5.6 + 0.05, 1.3, 1);
 
-  // ---------- flu shot corner (shop floor, front right): a chair and a little vaccine fridge ----------
+  // ---------- flu shot corner (shop floor, front left, under the flu poster): chair + vaccine fridge ----------
   {
     const wood = mat('#d9b98c', { roughness: 0.6 });
     const cushion = mat('#8fc1d8', { roughness: 0.9 });
     const ch = new THREE.Group();
-    ch.position.set(6.55, 0, 2.62);
-    ch.rotation.y = -Math.PI / 2; // the seat faces into the shop (-x)
+    ch.position.set(-6.55, 0, 2.55);
+    ch.rotation.y = Math.PI / 2; // the seat faces into the shop (+x)
     scene.add(ch);
     for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) box(ch, 0.04, 0.44, 0.04, wood, lx, 0.22, lz);
     rbox(ch, 0.48, 0.05, 0.46, 0.015, wood, 0, 0.46, 0);
@@ -736,12 +734,14 @@ function buildWorld(scene) {
       box(ch, 0.04, 0.2, 0.04, wood, sx * 0.24, 0.6, 0.16);
       rbox(ch, 0.06, 0.03, 0.4, 0.012, wood, sx * 0.24, 0.71, -0.02);
     }
-    col(6.28, 6.95, 2.34, 2.9);
-    W.fluSeat = new THREE.Vector3(6.52, 0, 2.62);
+    col(-6.95, -6.32, 2.3, 2.8);
+    W.fluSeat = new THREE.Vector3(-6.52, 0, 2.55);
+    W.fluApproach = new THREE.Vector3(-5.85, 0, 2.55); // where customers walk to before sitting
+    W.fluFridgeFront = new THREE.Vector3(-6.3, 0.55, 3.16);
     // mini fridge with a tray of swabs and syringes on top
     const mf = new THREE.Group();
-    mf.position.set(6.66, 0, 3.55);
-    mf.rotation.y = -Math.PI / 2;
+    mf.position.set(-6.68, 0, 3.16);
+    mf.rotation.y = Math.PI / 2;
     scene.add(mf);
     rbox(mf, 0.48, 0.86, 0.5, 0.03, mat('#eef2f5', { roughness: 0.35, metalness: 0.1 }), 0, 0.43, 0);
     addMesh(mf, new THREE.PlaneGeometry(0.38, 0.5), new THREE.MeshStandardMaterial({ color: '#cfe6f1', roughness: 0.5, emissive: '#b9e0f2', emissiveIntensity: 0.4 }), 0, 0.5, 0.236, { cast: false });
@@ -765,13 +765,8 @@ function buildWorld(scene) {
     rbox(mf, 0.1, 0.05, 0.07, 0.008, mat('#f4f6f8', { roughness: 0.6 }), -0.1, 0.905, 0.04);
     for (let i = 0; i < 3; i++) rbox(mf, 0.04, 0.004, 0.04, 0.004, mat('#cfd8e6', { roughness: 0.3, metalness: 0.4 }), -0.1 + i * 0.012, 0.935 + i * 0.004, 0.04 - i * 0.01, { cast: false });
     for (let i = 0; i < 4; i++) addMesh(mf, new THREE.CylinderGeometry(0.004, 0.004, 0.09, 8), mat('#eef6fb', { roughness: 0.2 }), 0.05 + i * 0.02, 0.885, 0.04, { rx: Math.PI / 2, cast: false });
-    hitbox(scene, 0.62, 1.0, 0.62, 6.62, 0.5, 3.55, 'fluFridge');
-    col(6.36, 6.95, 3.28, 3.82);
-    // sign on the wall
-    const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.18), new THREE.MeshStandardMaterial({ map: canvasTex(drawHangSign('Flu Shots', '#3f7fd0')), roughness: 0.6 }));
-    sg.position.set(6.94, 2.33, 3.0);
-    sg.rotation.y = -Math.PI / 2;
-    scene.add(sg);
+    hitbox(scene, 0.62, 1.0, 0.62, -6.62, 0.5, 3.16, 'fluFridge');
+    col(-6.95, -6.4, 2.92, 3.4);
   }
   // wall clock
   const clk = new THREE.Group();
@@ -819,23 +814,12 @@ function buildWorld(scene) {
   poster(-6.97, 1.85, 3.0, Math.PI / 2, 'flu', 0.6);
   poster(6.97, 1.85, 3.0, -Math.PI / 2, 'ask', 0.6);
   poster(6.97, 1.85, 4.8, -Math.PI / 2, 'water');
-  // waiting chairs + blood pressure station
+  // waiting bench
   rbox(scene, 0.5, 0.45, 1.8, 0.04, oak, -6.6, 0.225, 4.4);
   rbox(scene, 0.48, 0.08, 1.7, 0.04, new THREE.MeshPhysicalMaterial({ color: '#f2c4cc', roughness: 0.9, sheen: 1, sheenColor: new THREE.Color('#ffe8ec') }), -6.6, 0.49, 4.4);
   for (const [z, c] of [[3.9, '#9fd4c4'], [4.9, '#a9c6e6']]) rbox(scene, 0.12, 0.3, 0.34, 0.06, new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.95, sheen: 1, sheenColor: new THREE.Color('#ffffff') }), -6.78, 0.68, z, { rz: 0.15 });
   addMesh(scene, new THREE.CircleGeometry(1.25, 64), new THREE.MeshStandardMaterial({ map: canvasTex(rugTexture()), roughness: 1 }), -5.3, 0.006, 4.3, { rx: -Math.PI / 2, cast: false });
   col(-6.9, -6.3, 3.45, 5.35);
-  const bp = new THREE.Group();
-  bp.position.set(-6.45, 0, 2.6);
-  bp.rotation.y = Math.PI / 2;
-  scene.add(bp);
-  rbox(bp, 0.6, 0.75, 0.55, 0.05, mat('#eef0f1', { roughness: 0.4 }), 0, 0.375, 0);
-  rbox(bp, 0.5, 0.5, 0.12, 0.04, mat('#eef0f1', { roughness: 0.4 }), 0, 1.0, -0.2);
-  addMesh(bp, new THREE.PlaneGeometry(0.3, 0.2), new THREE.MeshBasicMaterial({ color: '#9fe0a8' }), 0, 1.08, -0.139, { cast: false });
-  rbox(bp, 0.14, 0.12, 0.3, 0.05, mat('#3f7fd0', { roughness: 0.5 }), 0.24, 0.8, 0.05);
-  const bps = new THREE.MeshStandardMaterial({ map: canvasTex(drawCategory('Blood Pressure', '#3f7fd0')), roughness: 0.6 });
-  addMesh(bp, new THREE.PlaneGeometry(0.5, 0.095), bps, 0, 1.33, -0.139, { cast: false });
-  col(-6.8, -6.1, 2.25, 2.95);
   makePlant(scene, -6.5, 0, 5.5, 1.1, 1);
   col(-6.85, -6.15, 5.15, 5.85);
   // over-the-counter aisle in the shop

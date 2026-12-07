@@ -665,7 +665,7 @@ function act_takeFlu(it) {
   CH.fluStock--;
   refreshFluFridge();
   const v = makeFluVial();
-  v.group.position.set(6.4, 0.55, 3.55);
+  v.group.position.copy(W.fluFridgeFront);
   scene.add(v.group);
   it.obj = v.group;
   Sound.sfx.pickup();
@@ -679,7 +679,7 @@ async function act_returnFlu() {
   const it = o && o.items.find((x) => x.obj === h.obj);
   if (it) it.obj = null;
   Sound.sfx.place();
-  await flyTo(h.obj, scene, V3(6.4, 0.55, 3.55), new THREE.Quaternion(), 0.4, 0.06);
+  await flyTo(h.obj, scene, W.fluFridgeFront.clone(), new THREE.Quaternion(), 0.4, 0.06);
   scene.remove(h.obj);
   CH.fluStock++;
   refreshFluFridge();
@@ -689,7 +689,7 @@ async function act_stockFluFridge() {
   const h = releaseHand();
   h.obj.userData.baseScale = null;
   Sound.sfx.place();
-  await flyTo(h.obj, scene, V3(6.4, 0.55, 3.55), new THREE.Quaternion(), 0.45, 0.06);
+  await flyTo(h.obj, scene, W.fluFridgeFront.clone(), new THREE.Quaternion(), 0.45, 0.06);
   scene.remove(h.obj);
   const add = Math.min(5, FLU_CAP - CH.fluStock);
   CH.fluStock += add;
@@ -751,8 +751,9 @@ const FluView = {
     this.tick = 0;
     this.drag = null;
     m.group.updateMatrixWorld(true);
-    this.arm = m.arms[0];
-    this.spot = this.arm.localToWorld(V3(-0.064, -0.1, 0));
+    // the customer sits facing into the shop, so their right arm is the one toward you
+    this.arm = m.arms[1];
+    this.spot = this.arm.localToWorld(V3(0.064, -0.1, 0));
     if (!c.sleeveRolled) {
       c.sleeveRolled = true;
       c.sleeveMat = this.arm.children[1].material;

@@ -317,22 +317,22 @@ function leave(c) {
   c.state = 'leave';
   c.pi = 0;
   c.path = [worldPoint(-1.8, 0, 3.3), worldPoint(-4.6, 0, 5.2), worldPoint(-4.6, 0, 8.2), worldPoint(-12, 0, 8.4)];
-  if (fromChair) c.path.unshift(worldPoint(5.6, 0, 2.62), worldPoint(2.2, 0, 2.7));
+  if (fromChair) c.path = [W.fluApproach.clone(), worldPoint(-4.6, 0, 4.0), worldPoint(-4.6, 0, 5.2), worldPoint(-4.6, 0, 8.2), worldPoint(-12, 0, 8.4)];
 }
 // ---------- the flu shot chair ----------
-const FLU_PATH = () => [worldPoint(2.2, 0, 2.7), worldPoint(5.6, 0, 2.62), W.fluSeat.clone()];
+const FLU_PATH = () => [worldPoint(-1.6, 0, 2.75), W.fluApproach.clone(), W.fluSeat.clone()];
 function act_walkToFlu() {
   const c = G.customer;
   c.state = 'toFlu';
   c.pi = 0;
   c.path = FLU_PATH();
   say(c, freshLine(LINES.fluWalk), 2.6);
-  toast(`${c.name} is heading to the flu shot chair (front right of the shop)`, 3);
+  toast(`${c.name} is heading to the flu shot chair (front left, by the waiting bench)`, 3);
   refreshOrderCard();
 }
 function sitDown(c) {
   c.state = 'flu';
-  c.faceYaw = -Math.PI / 2;
+  c.faceYaw = Math.PI / 2;
   c.seated = true;
   Sound.sfx.soft();
   refreshOrderCard();
@@ -346,7 +346,7 @@ function standUp(c) {
     l.userData.knee.rotation.x = 0;
   }
   if (c.sleeveRolled && c.sleeveMat) {
-    m.arms[0].children[1].material = c.sleeveMat;
+    m.arms[1].children[1].material = c.sleeveMat;
     c.sleeveRolled = false;
   }
 }
@@ -911,7 +911,7 @@ function afterFluShot(c, o) {
       standUp(c);
       c.state = 'fromFlu';
       c.pi = 0;
-      c.path = [worldPoint(5.6, 0, 2.62), worldPoint(2.2, 0, 2.7), CUSTOMER_SPOT.clone()];
+      c.path = [W.fluApproach.clone(), worldPoint(-1.6, 0, 2.75), CUSTOMER_SPOT.clone()];
       c.faceYaw = null;
     });
     refreshOrderCard();
@@ -1302,7 +1302,7 @@ function stageText(it, st) {
 }
 function itemRow(it) {
   const st = itemStage(it);
-  const sub = it.kind === 'pill' ? `${MEDS[it.med].colorName} ${SHAPE_WORD[MEDS[it.med].shape]}` : it.kind === 'liquid' ? LIQUIDS[it.liq].sub : it.kind === 'flu' ? 'flu shot chair, front right of the shop' : `${it.aisle} aisle`;
+  const sub = it.kind === 'pill' ? `${MEDS[it.med].colorName} ${SHAPE_WORD[MEDS[it.med].shape]}` : it.kind === 'liquid' ? LIQUIDS[it.liq].sub : it.kind === 'flu' ? 'flu shot chair, front left of the shop' : `${it.aisle} aisle`;
   const warn = it.warnings && it.warnings.length ? `<div class="oc-warn">${it.warnings.map((w) => `<span class="wtag" style="--c:${WARNINGS[w].color}">${WARNINGS[w].text}</span>`).join('')}</div>` : '';
   return `<div class="oc-item ${st === 'basket' || st === 'given' ? 'done' : ''} ${st === 'blocked' ? 'alert' : ''}">${itemIcon(it)}<div class="oc-info"><div class="oc-name">${itemName(it)} <span class="oc-qty">${itemAmount(it)}</span></div><div class="oc-sub">${sub}</div>${warn}</div><div class="oc-stage">${stageText(it, st)}</div></div>`;
 }
