@@ -1641,9 +1641,11 @@ document.addEventListener('pointerlockchange', () => {
   if (G.locked) {
     G.hasLocked = true;
     $('pause').classList.add('hidden');
+    $('resumeNote').classList.add('hidden');
     G.paused = false;
   } else if ((G.mode === 'play' || G.mode === 'focus') && !G.noLock && !G.suppressPause) {
     G.paused = true;
+    $('resumeNote').classList.add('hidden');
     $('pause').classList.remove('hidden');
     refreshMusic();
   }
@@ -1704,8 +1706,12 @@ window.addEventListener('keydown', (e) => {
   // Escape: the first press leaves the game (the browser releases the mouse and the menu opens);
   // pressing it again while the menu is open closes the menu and goes back to playing.
   if (e.code === 'Escape' && (G.mode === 'play' || G.mode === 'focus')) {
-    if (G.paused && !$('pause').classList.contains('hidden')) resumeFromPause();
-    else if (G.noLock && !G.paused) {
+    if (G.paused && !$('pause').classList.contains('hidden')) closePauseMenu();
+    else if (G.paused && !$('resumeNote').classList.contains('hidden')) {
+      // Escape again: back to the menu
+      $('resumeNote').classList.add('hidden');
+      $('pause').classList.remove('hidden');
+    } else if (G.noLock && !G.paused) {
       G.paused = true;
       $('pause').classList.remove('hidden');
       refreshMusic();
@@ -1761,7 +1767,17 @@ $('startBtn').addEventListener('click', () => {
   refreshStats();
   refreshMusic();
 });
+// Escape while the menu is open: close the menu. Browsers won't let the Escape key grab the
+// mouse again (and a lock taken during that keypress is dropped straight away, which made the
+// menu pop back up), so the game stays paused under a small "click to resume" note and the
+// next click locks the mouse and carries on.
+function closePauseMenu() {
+  if (G.noLock) return resumeFromPause();
+  $('pause').classList.add('hidden');
+  $('resumeNote').classList.remove('hidden');
+}
 function resumeFromPause() {
+  $('resumeNote').classList.add('hidden');
   if (G.noLock) {
     $('pause').classList.add('hidden');
     G.paused = false;
@@ -1776,6 +1792,8 @@ $('pause').addEventListener('click', (e) => {
   if (e.target.closest('.no-resume')) return;
   resumeFromPause();
 });
+// menu closed with Escape: any click picks the game back up
+$('resumeNote').addEventListener('click', () => resumeFromPause());
 $('pMusic').addEventListener('click', () => {
   Sound.toggleMusic();
   refreshMusic();

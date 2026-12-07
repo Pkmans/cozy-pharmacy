@@ -30,6 +30,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1622; fon
 #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255, 250, 240, 0.85); box-shadow: 0 0 6px rgba(0,0,0,0.4); transition: all 0.15s; }
 #crosshair.active { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: transparent; border: 2.5px solid #9fd0ff; box-shadow: 0 0 10px rgba(120,180,255,0.7); }
 #prompt { position: fixed; left: 50%; top: calc(50% + 30px); transform: translate(-50%, 6px); opacity: 0; transition: all 0.18s; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.94); font-weight: 800; font-size: 16px; white-space: nowrap; box-shadow: 0 6px 18px rgba(25,45,80,0.25); }
+#resumeNote { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(20,30,50,0.12); }
+#resumeNote span { padding: 12px 26px; border-radius: 999px; background: rgba(255,255,255,0.95); color: var(--ink, #2b3c58); font-weight: 900; font-size: 18px; box-shadow: 0 8px 24px rgba(25,45,80,0.25); }
 #prompt.show { opacity: 1; transform: translate(-50%, 0); }
 #prompt .key { display: inline-block; min-width: 24px; padding: 2px 7px; margin-right: 9px; border-radius: 7px; background: var(--honey); color: #fff; font-weight: 900; text-align: center; box-shadow: 0 2px 0 #2f62a8; }
 #prompt .dim { color: var(--soft); font-weight: 700; }
@@ -222,6 +224,7 @@ input[type=range] { accent-color: #3f7fd0; }
   </div>
 </div>
 
+<div id="resumeNote" class="hidden"><span>Click to resume</span></div>
 <div id="pause" class="overlay hidden">
   <div id="pauseCard" class="card">
     <h2>Taking a breather</h2>
